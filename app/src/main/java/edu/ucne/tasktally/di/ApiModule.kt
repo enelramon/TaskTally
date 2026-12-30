@@ -12,6 +12,7 @@ import edu.ucne.tasktally.data.local.preferences.AuthPreferencesManager
 import edu.ucne.tasktally.data.remote.AuthApi
 import edu.ucne.tasktally.data.remote.TaskTallyApi
 
+import edu.ucne.tasktally.BuildConfig
 import edu.ucne.tasktally.data.remote.interceptors.AuthInterceptor
 import edu.ucne.tasktally.data.remote.interceptors.TokenAuthenticator
 import okhttp3.OkHttpClient
@@ -33,6 +34,22 @@ object ApiModule {
             .add(KotlinJsonAdapterFactory())
             .build()
 
+    /**
+     * Interceptor de logging compartido: cuerpos completos solo en debug y
+     * cabecera Authorization siempre redactada para no exponer el token Bearer.
+     */
+    @Provides
+    @Singleton
+    fun providesLoggingInterceptor(): HttpLoggingInterceptor =
+        HttpLoggingInterceptor().apply {
+            level = if (BuildConfig.DEBUG) {
+                HttpLoggingInterceptor.Level.BODY
+            } else {
+                HttpLoggingInterceptor.Level.NONE
+            }
+            redactHeader("Authorization")
+        }
+
     @Provides
     @Singleton
     fun provideAuthPreferencesManager(@ApplicationContext context: Context): AuthPreferencesManager {
@@ -42,11 +59,7 @@ object ApiModule {
     @Provides
     @Singleton
     @Named("basic")
-    fun providesBasicOkHttpClient(): OkHttpClient {
-        val loggingInterceptor = HttpLoggingInterceptor().apply {
-            level = HttpLoggingInterceptor.Level.BODY
-        }
-
+    fun providesBasicOkHttpClient(loggingInterceptor: HttpLoggingInterceptor): OkHttpClient {
         return OkHttpClient.Builder()
             .addInterceptor(loggingInterceptor)
             .build()
@@ -79,13 +92,10 @@ object ApiModule {
     @Provides
     @Singleton
     fun providesOkHttpClient(
+        loggingInterceptor: HttpLoggingInterceptor,
         authInterceptor: AuthInterceptor,
         tokenAuthenticator: TokenAuthenticator
     ): OkHttpClient {
-        val loggingInterceptor = HttpLoggingInterceptor().apply {
-            level = HttpLoggingInterceptor.Level.BODY
-        }
-
         return OkHttpClient.Builder()
             .addInterceptor(loggingInterceptor)
             .addInterceptor(authInterceptor)
