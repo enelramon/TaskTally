@@ -12,10 +12,22 @@ import javax.inject.Singleton
 class AuthInterceptor @Inject constructor(
     private val authPreferencesManager: AuthPreferencesManager
 ) : Interceptor {
+
+    private companion object {
+        // Endpoints públicos que no deben enviar el token de acceso.
+        // El resto de rutas de /api/auth (logout, me, assign-role) sí lo requieren.
+        val UNAUTHENTICATED_PATHS = listOf(
+            "/api/auth/login",
+            "/api/auth/register",
+            "/api/auth/refresh",
+        )
+    }
+
     override fun intercept(chain: Interceptor.Chain): Response {
         val originalRequest = chain.request()
 
-        if (originalRequest.url.pathSegments.contains("auth")) {
+        val path = originalRequest.url.encodedPath
+        if (UNAUTHENTICATED_PATHS.any { path.equals(it, ignoreCase = true) }) {
             return chain.proceed(originalRequest)
         }
 
