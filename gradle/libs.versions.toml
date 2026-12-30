@@ -9,7 +9,6 @@ activityCompose = "1.9.1"
 activityKtx = "1.10.1"
 
 composeBom = "2024.08.00"
-material = "1.9.5"
 material3Version = "1.5.0-alpha09"
 foundation = "1.9.5"
 
@@ -30,8 +29,6 @@ retrofit = "2.9.0"
 moshi = "1.14.0"
 okhttpLogging = "4.12.0"
 timber = "5.0.1"
-
-protoliteWellKnownTypes = "18.0.1"
 
 # Test
 junit = "4.13.2"
@@ -60,7 +57,6 @@ androidx-ui-test-manifest = { group = "androidx.compose.ui", name = "ui-test-man
 androidx-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit4" }
 androidx-compose-foundation = { group = "androidx.compose.foundation", name = "foundation", version.ref = "foundation" }
 androidx-compose-animation = { group = "androidx.compose.animation", name = "animation", version.ref = "foundation" }
-androidx-compose-material = { module = "androidx.compose.material:material", version.ref = "material" }
 androidx-compose-material-icons-extended = { module = "androidx.compose.material:material-icons-extended" }
 androidx-compose-material3 = { module = "androidx.compose.material3:material3", version.ref = "material3Version" }
 androidx-compose-material3-window-size = { module = "androidx.compose.material3:material3-window-size-class", version.ref = "material3Version" }
@@ -95,8 +91,6 @@ retrofit-converter-moshi = { module = "com.squareup.retrofit2:converter-moshi", 
 moshi-kotlin = { module = "com.squareup.moshi:moshi-kotlin", version.ref = "moshi" }
 okhttp-logging-interceptor = { module = "com.squareup.okhttp3:logging-interceptor", version.ref = "okhttpLogging" }
 timber = { module = "com.jakewharton.timber:timber", version.ref = "timber" }
-
-protolite-well-known-types = { group = "com.google.firebase", name = "protolite-well-known-types", version.ref = "protoliteWellKnownTypes" }
 
 # Test
 junit = { group = "junit", name = "junit", version.ref = "junit" }
