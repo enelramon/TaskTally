@@ -3,17 +3,21 @@ package edu.ucne.tasktally.presentation.gema.tareas
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import edu.ucne.tasktally.data.remote.Resource
 import edu.ucne.tasktally.domain.usecases.auth.GetCurrentUserUseCase
 import edu.ucne.tasktally.domain.usecases.gema.GetTareasRemoteUseCase
 import edu.ucne.tasktally.domain.usecases.gema.tareas.CompletarTareaUseCase
 import edu.ucne.tasktally.domain.usecases.gema.tareas.GetTareasGemaUseCase
 import edu.ucne.tasktally.domain.usecases.gema.tareas.IniciarTareaUseCase
 import edu.ucne.tasktally.domain.usecases.sync.TriggerSyncUseCase
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import timber.log.Timber
 import javax.inject.Inject
 
 @HiltViewModel
@@ -29,6 +33,9 @@ class GemaTareasViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(GemaTareasUiState())
     val uiState: StateFlow<GemaTareasUiState> = _uiState.asStateFlow()
 
+    private val _uiEffect = Channel<GemaTareasUiEffect>(Channel.BUFFERED)
+    val uiEffect = _uiEffect.receiveAsFlow()
+
     init {
         loadCurrentUser()
     }
@@ -42,11 +49,9 @@ class GemaTareasViewModel @Inject constructor(
                     // Primero intentar cargar desde la API
                     loadTareasFromRemote()
                 } else if (gemaId == null) {
-                    _uiState.update {
-                        it.copy(
-                            errorMessage = "Usuario no tiene asignado un ID de gema. Contacte al administrador."
-                        )
-                    }
+                    emitError(
+                        "Usuario no tiene asignado un ID de gema. Contacte al administrador."
+                    )
                 }
             }
         }
@@ -64,7 +69,7 @@ class GemaTareasViewModel @Inject constructor(
 
     private fun loadTareas() {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            _uiState.update { it.copy(isLoading = true) }
             try {
                 val tareas = getTareasUseCase(
                     gemaId = _uiState.value.gemaId,
@@ -73,49 +78,40 @@ class GemaTareasViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        tareas = tareas,
-                        errorMessage = null
+                        tareas = tareas
                     )
                 }
             } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        errorMessage = e.message ?: "Error desconocido"
-                    )
-                }
+                Timber.e(e, "loadTareas falló")
+                _uiState.update { it.copy(isLoading = false) }
+                emitError(e.message ?: "Error desconocido")
             }
         }
     }
 
     private fun loadTareasFromRemote() {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            _uiState.update { it.copy(isLoading = true) }
             try {
-                // Intentar cargar tareas desde la API
                 val result = getTareasRemoteUseCase(_uiState.value.gemaId)
 
                 when (result) {
-                    is edu.ucne.tasktally.data.remote.Resource.Success -> {
+                    is Resource.Success -> {
                         loadTareas()
                     }
-                    is edu.ucne.tasktally.data.remote.Resource.Error -> {
-                        _uiState.update {
-                            it.copy(
-                                errorMessage = "No se pudo sincronizar con el servidor: ${result.message}. Mostrando datos locales."
-                            )
-                        }
+                    is Resource.Error -> {
+                        Timber.w("Sincronización remota falló: %s", result.message)
+                        emitError(
+                            "No se pudo sincronizar con el servidor. Mostrando datos locales."
+                        )
                         loadTareas()
                     }
-                    is edu.ucne.tasktally.data.remote.Resource.Loading -> {
+                    is Resource.Loading -> {
                     }
                 }
             } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        errorMessage = "Error al sincronizar: ${e.message}. Mostrando datos locales."
-                    )
-                }
+                Timber.e(e, "loadTareasFromRemote falló")
+                emitError("Error al sincronizar. Mostrando datos locales.")
                 loadTareas()
             }
         }
@@ -126,17 +122,11 @@ class GemaTareasViewModel @Inject constructor(
             _uiState.update { it.copy(processingTaskId = tareaId) }
             try {
                 iniciarTareaUseCase(tareaId, _uiState.value.gemaId)
-
                 triggerSyncUseCase()
-
                 loadTareas()
             } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        errorMessage = "Error al iniciar tarea: ${e.message}",
-                        processingTaskId = null
-                    )
-                }
+                Timber.e(e, "iniciarTarea falló")
+                emitError("Error al iniciar tarea")
             } finally {
                 _uiState.update { it.copy(processingTaskId = null) }
             }
@@ -148,17 +138,11 @@ class GemaTareasViewModel @Inject constructor(
             _uiState.update { it.copy(processingTaskId = tareaId) }
             try {
                 completarTareaUseCase(tareaId, _uiState.value.gemaId)
-
                 triggerSyncUseCase()
-
                 loadTareas()
             } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        errorMessage = "Error al completar tarea: ${e.message}",
-                        processingTaskId = null
-                    )
-                }
+                Timber.e(e, "completarTarea falló")
+                emitError("Error al completar tarea")
             } finally {
                 _uiState.update { it.copy(processingTaskId = null) }
             }
@@ -174,7 +158,9 @@ class GemaTareasViewModel @Inject constructor(
         loadTareas()
     }
 
-    fun clearError() {
-        _uiState.update { it.copy(errorMessage = null) }
+    private fun emitError(message: String) {
+        viewModelScope.launch {
+            _uiEffect.send(GemaTareasUiEffect.ShowError(message))
+        }
     }
 }

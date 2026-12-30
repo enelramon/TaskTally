@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import edu.ucne.tasktally.domain.models.TareaGema
@@ -22,18 +23,56 @@ import edu.ucne.tasktally.presentation.componentes.TareaCard.GemaTareaCard
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Composable con estado: obtiene el ViewModel, colecta estado y efectos,
+ * y delega el cuerpo al composable stateless.
+ */
 @Composable
 fun GemaTareasScreen(
     modifier: Modifier = Modifier,
     viewModel: GemaTareasViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(Unit) {
+        viewModel.uiEffect.collect { effect ->
+            when (effect) {
+                is GemaTareasUiEffect.ShowError ->
+                    snackbarHostState.showSnackbar(effect.message)
+            }
+        }
+    }
+
+    GemaTareasContent(
+        uiState = uiState,
+        snackbarHostState = snackbarHostState,
+        onEvent = viewModel::onEvent,
+        modifier = modifier
+    )
+}
+
+/**
+ * Composable sin estado: recibe el estado y lambdas. Apto para @Preview.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GemaTareasContent(
+    uiState: GemaTareasUiState,
+    snackbarHostState: SnackbarHostState,
+    onEvent: (GemaTareasUiEvent) -> Unit,
+    modifier: Modifier = Modifier
+) {
     var showDatePicker by remember { mutableStateOf(false) }
 
-
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(snackbarHostState) }
+    ) { innerPadding ->
     Column(
-        modifier = modifier.fillMaxSize()
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(innerPadding)
     ) {
         TopAppBar(
             title = {
@@ -55,7 +94,7 @@ fun GemaTareasScreen(
                 }
 
                 IconButton(
-                    onClick = { viewModel.onEvent(GemaTareasUiEvent.RefreshTareas) }
+                    onClick = { onEvent(GemaTareasUiEvent.RefreshTareas) }
                 ) {
                     Icon(
                         imageVector = Icons.Default.Refresh,
@@ -97,7 +136,7 @@ fun GemaTareasScreen(
 
                     TextButton(
                         onClick = {
-                            viewModel.onEvent(GemaTareasUiEvent.FilterByDay(null))
+                            onEvent(GemaTareasUiEvent.FilterByDay(null))
                         }
                     ) {
                         Text("Limpiar")
@@ -116,14 +155,6 @@ fun GemaTareasScreen(
                     CircularLoadingIndicator()
                 }
 
-                uiState.errorMessage != null -> {
-                    ErrorMessage(
-                        message = uiState.errorMessage.toString(),
-                        onRetry = { viewModel.onEvent(GemaTareasUiEvent.RefreshTareas) },
-                        onDismiss = { viewModel.clearError() }
-                    )
-                }
-
                 uiState.tareas.isEmpty() -> {
                     EmptyTasksMessage()
                 }
@@ -133,10 +164,10 @@ fun GemaTareasScreen(
                         tareas = uiState.tareas,
                         processingTaskId = uiState.processingTaskId,
                         onIniciarTarea = { tareaId ->
-                            viewModel.onEvent(GemaTareasUiEvent.IniciarTarea(tareaId))
+                            onEvent(GemaTareasUiEvent.IniciarTarea(tareaId))
                         },
                         onCompletarTarea = { tareaId ->
-                            viewModel.onEvent(GemaTareasUiEvent.CompletarTarea(tareaId))
+                            onEvent(GemaTareasUiEvent.CompletarTarea(tareaId))
                         }
                     )
                 }
@@ -147,13 +178,14 @@ fun GemaTareasScreen(
     if (showDatePicker) {
         DatePickerDialog(
             onDateSelected = { date ->
-                viewModel.onEvent(GemaTareasUiEvent.FilterByDay(date))
+                onEvent(GemaTareasUiEvent.FilterByDay(date))
                 showDatePicker = false
             },
             onDismiss = {
                 showDatePicker = false
             }
         )
+    }
     }
 }
 
@@ -217,53 +249,15 @@ private fun EmptyTasksMessage() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Preview(showBackground = true)
 @Composable
-private fun ErrorMessage(
-    message: String,
-    onRetry: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.errorContainer
-        )
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp)
-        ) {
-            Text(
-                text = "Error",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-                fontWeight = FontWeight.Bold
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onErrorContainer
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                TextButton(onClick = onRetry) {
-                    Text("Reintentar")
-                }
-
-                TextButton(onClick = onDismiss) {
-                    Text("Cerrar")
-                }
-            }
-        }
-    }
+private fun GemaTareasContentEmptyPreview() {
+    GemaTareasContent(
+        uiState = GemaTareasUiState(isLoading = false, tareas = emptyList()),
+        snackbarHostState = remember { SnackbarHostState() },
+        onEvent = {}
+    )
 }
 
 @Composable
