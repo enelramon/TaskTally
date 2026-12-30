@@ -102,9 +102,10 @@ fun ZonaScreen(
             modifier = Modifier.align(Alignment.BottomCenter)
         )
 
-        if (state.showJoinCodeDialog && state.zona != null) {
+        val currentZona = state.zona
+        if (state.showJoinCodeDialog && currentZona != null) {
             JoinCodeDialog(
-                joinCode = state.zona!!.joinCode,
+                joinCode = currentZona.joinCode,
                 onDismiss = { viewModel.onEvent(ZonaUiEvent.HideJoinCodeDialog) },
                 onGenerateNew = { viewModel.onEvent(ZonaUiEvent.GenerateNewJoinCode) }
             )

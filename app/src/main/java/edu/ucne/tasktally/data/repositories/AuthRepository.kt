@@ -18,8 +18,8 @@ class AuthRepository @Inject constructor(
     suspend fun login(username: String, password: String): Resource<LoginResponse> {
         return try {
             val response = authApi.login(LoginRequest(username, password))
-            if (response.isSuccessful && response.body() != null) {
-                val loginResponse = response.body()!!
+            val loginResponse = response.body()
+            if (response.isSuccessful && loginResponse != null) {
                 if (loginResponse.success && loginResponse.token != null && loginResponse.user != null) {
                     authPreferencesManager.saveAuthData(
                         accessToken = loginResponse.token,
@@ -51,8 +51,8 @@ class AuthRepository @Inject constructor(
     suspend fun register(username: String, password: String, email: String?, role: String): Resource<RegisterResponse> {
         return try {
             val response = authApi.register(RegisterRequest(username, password, email, role))
-            if (response.isSuccessful && response.body() != null) {
-                val registerResponse = response.body()!!
+            val registerResponse = response.body()
+            if (response.isSuccessful && registerResponse != null) {
                 if (registerResponse.success) {
                     Resource.Success(registerResponse)
                 } else {
@@ -74,8 +74,8 @@ class AuthRepository @Inject constructor(
             }
 
             val response = authApi.refreshToken(RefreshTokenRequest(refreshToken))
-            if (response.isSuccessful && response.body() != null) {
-                val refreshResponse = response.body()!!
+            val refreshResponse = response.body()
+            if (response.isSuccessful && refreshResponse != null) {
                 if (refreshResponse.success && refreshResponse.token != null) {
                     authPreferencesManager.updateTokens(
                         accessToken = refreshResponse.token,
@@ -153,8 +153,9 @@ class AuthRepository @Inject constructor(
     suspend fun getCurrentUserFromApi(): Resource<UserInfo> {
         return try {
             val response = authApi.getCurrentUser()
-            if (response.isSuccessful && response.body() != null) {
-                Resource.Success(response.body()!!)
+            val userInfo = response.body()
+            if (response.isSuccessful && userInfo != null) {
+                Resource.Success(userInfo)
             } else {
                 Resource.Error("Failed to get user info: ${response.message()}")
             }

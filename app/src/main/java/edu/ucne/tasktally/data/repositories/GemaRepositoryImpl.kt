@@ -197,10 +197,11 @@ class GemaRepositoryImpl @Inject constructor(
 
                     bulkResponse.results
                         .firstOrNull { it.success && it.puntosActuales != null }
-                        ?.let { result ->
+                        ?.puntosActuales
+                        ?.let { puntosActuales ->
                             val puntosGastados = authPreferencesManager.puntosGastados.first() ?: 0
                             authPreferencesManager.updatePuntos(
-                                puntosDisponibles = result.puntosActuales!!,
+                                puntosDisponibles = puntosActuales,
                                 puntosGastados = puntosGastados
                             )
                         }
