@@ -1,6 +1,6 @@
 package edu.ucne.tasktally.domain.usecases.gema.zona
 
-import android.util.Log
+import timber.log.Timber
 import edu.ucne.tasktally.data.remote.RemoteDataSource
 import edu.ucne.tasktally.data.remote.Resource
 import edu.ucne.tasktally.data.remote.DTOs.gema.zone.JoinZoneResponse
@@ -29,16 +29,16 @@ class JoinZoneRemoteUseCase @Inject constructor(
                 return@flow
             }
 
-            Log.d("JoinZoneUseCase", "Intentando unir gema $gemaId a zona con código: $zoneCode")
+            Timber.d("Intentando unir gema %d a zona", gemaId)
 
             emit(Resource.Loading())
             val response = remoteDataSource.joinZone(gemaId, zoneCode.uppercase().trim())
 
-            Log.d("JoinZoneUseCase", "Gema unida exitosamente a zona: ${response.zoneName} (ID: ${response.zoneId})")
+            Timber.d("Gema unida exitosamente a zona (ID: %d)", response.zoneId)
             emit(Resource.Success(response))
 
         } catch (e: Exception) {
-            Log.e("JoinZoneUseCase", "Error al unirse a la zona", e)
+            Timber.e(e, "Error al unirse a la zona")
             val errorMessage = when {
                 e.message?.contains("404") == true -> "Zona no encontrada. Verifica el código"
                 e.message?.contains("409") == true -> "Ya perteneces a esta zona"

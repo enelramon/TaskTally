@@ -1,6 +1,6 @@
 package edu.ucne.tasktally.domain.usecases.gema.zona
 
-import android.util.Log
+import timber.log.Timber
 import edu.ucne.tasktally.data.remote.RemoteDataSource
 import edu.ucne.tasktally.data.remote.Resource
 import kotlinx.coroutines.flow.Flow
@@ -17,16 +17,16 @@ class LeaveZoneRemoteUseCase @Inject constructor(
                 return@flow
             }
 
-            Log.d("LeaveZoneUseCase", "Intentando sacar gema $gemaId de zona")
+            Timber.d("Intentando sacar gema %d de zona", gemaId)
 
             emit(Resource.Loading())
             remoteDataSource.leaveZone(gemaId)
             
-            Log.d("LeaveZoneUseCase", "Gema $gemaId salio exitosamente de la zona")
+            Timber.d("Gema %d salió exitosamente de la zona", gemaId)
             emit(Resource.Success(Unit))
             
         } catch (e: Exception) {
-            Log.e("LeaveZoneUseCase", "Error al salir de la zona", e)
+            Timber.e(e, "Error al salir de la zona")
             val errorMessage = when {
                 e.message?.contains("404") == true -> "No se encontro la zona actual"
                 e.message?.contains("400") == true -> "No perteneces a ninguna zona"

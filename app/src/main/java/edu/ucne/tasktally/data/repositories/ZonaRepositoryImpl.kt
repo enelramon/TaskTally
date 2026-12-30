@@ -1,6 +1,6 @@
 package edu.ucne.tasktally.data.repositories
 
-import android.util.Log
+import timber.log.Timber
 import edu.ucne.tasktally.data.local.DAOs.ZonaDao
 import edu.ucne.tasktally.data.mappers.toDomain
 import edu.ucne.tasktally.data.mappers.toEntity
@@ -60,11 +60,11 @@ class ZonaRepositoryImpl @Inject constructor(
                     Resource.Success(zoneInfo)
                 } ?: Resource.Error("Respuesta vacía del servidor")
             } else {
-                Log.e("ZonaRepository", "Error getting mentor zone info: ${response.code()} ${response.message()}")
+                Timber.e("Error getting mentor zone info: %d %s", response.code(), response.message())
                 Resource.Error("HTTP ${response.code()}: ${response.message()}")
             }
         } catch (e: Exception) {
-            Log.e("ZonaRepository", "Exception getting mentor zone info", e)
+            Timber.e(e, "Exception getting mentor zone info")
             Resource.Error("Error de red: ${e.localizedMessage ?: "Ocurrió un error desconocido"}")
         }
     }
@@ -77,11 +77,11 @@ class ZonaRepositoryImpl @Inject constructor(
                     Resource.Success(zoneInfo)
                 } ?: Resource.Error("Respuesta vacía del servidor")
             } else {
-                Log.e("ZonaRepository", "Error getting gema zone info: ${response.code()} ${response.message()}")
+                Timber.e("Error getting gema zone info: %d %s", response.code(), response.message())
                 Resource.Error("HTTP ${response.code()}: ${response.message()}")
             }
         } catch (e: Exception) {
-            Log.e("ZonaRepository", "Exception getting gema zone info", e)
+            Timber.e(e, "Exception getting gema zone info")
             Resource.Error("Error de red: ${e.localizedMessage ?: "Ocurrió un error desconocido"}")
         }
     }

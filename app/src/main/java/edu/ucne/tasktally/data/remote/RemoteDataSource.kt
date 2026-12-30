@@ -1,6 +1,6 @@
 package edu.ucne.tasktally.data.remote
 
-import android.util.Log
+import timber.log.Timber
 import edu.ucne.tasktally.data.remote.DTOs.gema.zone.JoinZoneRequest
 import edu.ucne.tasktally.data.remote.DTOs.gema.zone.JoinZoneResponse
 import edu.ucne.tasktally.data.remote.DTOs.gema.zone.LeaveZoneRequest
@@ -19,25 +19,25 @@ class RemoteDataSource @Inject constructor(
             val response = api.joinZone(request)
 
             if (!response.isSuccessful) {
-                Log.e("RemoteDataSource", "Error ingresando a zona: ${response.code()} - ${response.message()}")
+                Timber.e("Error ingresando a zona: %d - %s", response.code(), response.message())
                 throw Exception("Error al ingresar a Zona: ${response.message()}")
             }
 
             val joinZoneResponse = response.body()
             if (joinZoneResponse == null) {
-                Log.e("RemoteDataSource", "Join zone response body is null")
+                Timber.e("Join zone response body is null")
                 throw Exception("Join zone response body is null")
             }
 
             if (joinZoneResponse.zoneId == null || joinZoneResponse.zoneName == null) {
-                Log.e("RemoteDataSource", "Join zone response missing required fields")
+                Timber.e("Join zone response missing required fields")
                 throw Exception("Join zone response missing required fields")
             }
 
-            Log.d("RemoteDataSource", "Se ingreso correctamente a la zona: ${joinZoneResponse.zoneName} (ID: ${joinZoneResponse.zoneId})")
+            Timber.d("Se ingresó correctamente a la zona (ID: %d)", joinZoneResponse.zoneId)
             return joinZoneResponse
         } catch (e: Exception) {
-            Log.e("RemoteDataSource", "Exception Intentando ingresar a zona: ${e.message}", e)
+            Timber.e(e, "Excepción intentando ingresar a zona")
             throw e
         }
     }
@@ -48,13 +48,13 @@ class RemoteDataSource @Inject constructor(
             val response = api.leaveZone(request)
 
             if (!response.isSuccessful) {
-                Log.e("RemoteDataSource", "Error saliendo de zona: ${response.code()} - ${response.message()}")
+                Timber.e("Error saliendo de zona: %d - %s", response.code(), response.message())
                 throw Exception("Error al salir de Zona: ${response.message()}")
             }
 
-            Log.d("RemoteDataSource", "Se salio correctamente de la zona para gema ID: $gemaId")
+            Timber.d("Se salió correctamente de la zona para gema ID: %d", gemaId)
         } catch (e: Exception) {
-            Log.e("RemoteDataSource", "Exception intentando salir de zona: ${e.message}", e)
+            Timber.e(e, "Excepción intentando salir de zona")
             throw e
         }
     }
@@ -64,20 +64,20 @@ class RemoteDataSource @Inject constructor(
             val response = api.updateZoneCode(mentorId)
 
             if (!response.isSuccessful) {
-                Log.e("RemoteDataSource", "Error actualizando codigo de zona: ${response.code()} - ${response.message()}")
+                Timber.e("Error actualizando código de zona: %d - %s", response.code(), response.message())
                 throw Exception("Error al actualizar codigo de zona: ${response.message()}")
             }
 
             val updateZoneCodeResponse = response.body()
             if (updateZoneCodeResponse == null) {
-                Log.e("RemoteDataSource", "Update zone code response body is null")
+                Timber.e("Update zone code response body is null")
                 throw Exception("Update zone code response body is null")
             }
 
-            Log.d("RemoteDataSource", "Codigo de zona actualizado correctamente para mentor ID: $mentorId")
+            Timber.d("Código de zona actualizado correctamente para mentor ID: %d", mentorId)
             return updateZoneCodeResponse
         } catch (e: Exception) {
-            Log.e("RemoteDataSource", "Exception intentando actualizar codigo de zona: ${e.message}", e)
+            Timber.e(e, "Excepción intentando actualizar código de zona")
             throw e
         }
     }

@@ -11,6 +11,7 @@ import edu.ucne.tasktally.data.repositories.AuthRepository
 import edu.ucne.tasktally.domain.repository.GemaRepository
 import edu.ucne.tasktally.domain.repository.MentorRepository
 import kotlinx.coroutines.flow.first
+import timber.log.Timber
 
 @HiltWorker
 class SyncWorker @AssistedInject constructor(
@@ -52,7 +53,8 @@ class SyncWorker @AssistedInject constructor(
 
                 else -> Result.failure()
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Timber.e(e, "SyncWorker falló")
             Result.failure()
         }
     }

@@ -1,6 +1,6 @@
 package edu.ucne.tasktally.presentation.componentes.TareaCard
 
-import android.util.Log
+import timber.log.Timber
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -260,12 +260,12 @@ private fun getDrawableResourceIdSafe(imageName: String?): Int? {
             "img30_recycle_bin" -> R.drawable.img30_recycle_bin
 
             else -> {
-                Log.w("GemaTareaCard", "Imagen no encontrada: $imageName")
+                Timber.w("Imagen no encontrada: %s", imageName)
                 null
             }
         }
     } catch (e: Exception) {
-        Log.e("GemaTareaCard", "Error al cargar drawable: $imageName", e)
+        Timber.e(e, "Error al cargar drawable: %s", imageName)
         null
     }
 }
