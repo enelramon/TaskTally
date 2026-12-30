@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -22,7 +23,10 @@ import edu.ucne.tasktally.domain.models.RecompensaGema
 import edu.ucne.tasktally.presentation.componentes.CircularLoadingIndicator
 import edu.ucne.tasktally.presentation.componentes.RecompensaCard.GemaRecompensaCard
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Composable con estado: obtiene el ViewModel, colecta estado y efectos,
+ * y delega el cuerpo al composable stateless.
+ */
 @Composable
 fun GemaTiendaScreen(
     modifier: Modifier = Modifier,
@@ -31,22 +35,48 @@ fun GemaTiendaScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    LaunchedEffect(uiState.successMessage) {
-        uiState.successMessage?.let { message ->
-            snackbarHostState.showSnackbar(
-                message = message,
-                duration = SnackbarDuration.Short
-            )
-            viewModel.onEvent(GemaTiendaUiEvent.ClearSuccessMessage)
+    LaunchedEffect(Unit) {
+        viewModel.uiEffect.collect { effect ->
+            when (effect) {
+                is GemaTiendaUiEffect.ShowError ->
+                    snackbarHostState.showSnackbar(
+                        message = effect.message,
+                        duration = SnackbarDuration.Short
+                    )
+                is GemaTiendaUiEffect.ShowSuccess ->
+                    snackbarHostState.showSnackbar(
+                        message = effect.message,
+                        duration = SnackbarDuration.Short
+                    )
+            }
         }
     }
 
+    GemaTiendaContent(
+        uiState = uiState,
+        snackbarHostState = snackbarHostState,
+        onEvent = viewModel::onEvent,
+        modifier = modifier
+    )
+}
+
+/**
+ * Composable sin estado: recibe el estado y lambdas. Apto para @Preview.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GemaTiendaContent(
+    uiState: GemaTiendaUiState,
+    snackbarHostState: SnackbarHostState,
+    onEvent: (GemaTiendaUiEvent) -> Unit,
+    modifier: Modifier = Modifier
+) {
     if (uiState.showConfirmDialog && uiState.recompensaToCanjear != null) {
         CanjearConfirmationDialog(
-            recompensa = uiState.recompensaToCanjear!!,
+            recompensa = uiState.recompensaToCanjear,
             puntosDisponibles = uiState.puntosDisponibles,
-            onConfirm = { viewModel.onEvent(GemaTiendaUiEvent.ConfirmCanjear) },
-            onDismiss = { viewModel.onEvent(GemaTiendaUiEvent.DismissCanjearConfirmation) }
+            onConfirm = { onEvent(GemaTiendaUiEvent.ConfirmCanjear) },
+            onDismiss = { onEvent(GemaTiendaUiEvent.DismissCanjearConfirmation) }
         )
     }
 
@@ -70,7 +100,7 @@ fun GemaTiendaScreen(
                 },
                 actions = {
                     IconButton(
-                        onClick = { viewModel.onEvent(GemaTiendaUiEvent.RefreshRecompensas) }
+                        onClick = { onEvent(GemaTiendaUiEvent.RefreshRecompensas) }
                     ) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
@@ -95,14 +125,6 @@ fun GemaTiendaScreen(
                         CircularLoadingIndicator()
                     }
 
-                    uiState.errorMessage != null -> {
-                        ErrorMessage(
-                            message = uiState.errorMessage.toString(),
-                            onRetry = { viewModel.onEvent(GemaTiendaUiEvent.RefreshRecompensas) },
-                            onDismiss = { viewModel.onEvent(GemaTiendaUiEvent.ClearError) }
-                        )
-                    }
-
                     uiState.recompensas.isEmpty() -> {
                         EmptyRecompensasMessage()
                     }
@@ -113,7 +135,7 @@ fun GemaTiendaScreen(
                             puntosDisponibles = uiState.puntosDisponibles,
                             processingRecompensaId = uiState.processingRecompensaId,
                             onCanjearClick = { recompensa ->
-                                viewModel.onEvent(GemaTiendaUiEvent.ShowCanjearConfirmation(recompensa))
+                                onEvent(GemaTiendaUiEvent.ShowCanjearConfirmation(recompensa))
                             }
                         )
                     }
@@ -243,53 +265,20 @@ private fun EmptyRecompensasMessage() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Preview(showBackground = true)
 @Composable
-private fun ErrorMessage(
-    message: String,
-    onRetry: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.errorContainer
-        )
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp)
-        ) {
-            Text(
-                text = "Error",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-                fontWeight = FontWeight.Bold
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onErrorContainer
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                TextButton(onClick = onRetry) {
-                    Text("Reintentar")
-                }
-
-                TextButton(onClick = onDismiss) {
-                    Text("Cerrar")
-                }
-            }
-        }
-    }
+private fun GemaTiendaContentEmptyPreview() {
+    GemaTiendaContent(
+        uiState = GemaTiendaUiState(
+            isLoading = false,
+            recompensas = emptyList(),
+            gemaName = "Ana",
+            puntosDisponibles = 120
+        ),
+        snackbarHostState = remember { SnackbarHostState() },
+        onEvent = {}
+    )
 }
 
 @Composable

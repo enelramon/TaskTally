@@ -11,11 +11,14 @@ import edu.ucne.tasktally.domain.usecases.gema.tienda.CanjearRecompensaUseCase
 import edu.ucne.tasktally.domain.usecases.gema.tienda.GetPuntosGemaUseCase
 import edu.ucne.tasktally.domain.usecases.gema.tienda.GetRecompensasGemaUseCase
 import edu.ucne.tasktally.domain.usecases.sync.TriggerSyncUseCase
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import timber.log.Timber
 import javax.inject.Inject
 
 @HiltViewModel
@@ -30,6 +33,9 @@ class GemaTiendaViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(GemaTiendaUiState())
     val uiState: StateFlow<GemaTiendaUiState> = _uiState.asStateFlow()
+
+    private val _uiEffect = Channel<GemaTiendaUiEffect>(Channel.BUFFERED)
+    val uiEffect = _uiEffect.receiveAsFlow()
 
     init {
         loadCurrentUser()
@@ -54,11 +60,9 @@ class GemaTiendaViewModel @Inject constructor(
                     }
                     loadRecompensasFromRemote()
                 } else if (gemaId == null) {
-                    _uiState.update {
-                        it.copy(
-                            errorMessage = "Usuario no tiene asignado un ID de gema. Contacte al administrador."
-                        )
-                    }
+                    emitError(
+                        "Usuario no tiene asignado un ID de gema. Contacte al administrador."
+                    )
                 } else {
                     _uiState.update {
                         it.copy(puntosDisponibles = puntosDisponibles)
@@ -75,8 +79,6 @@ class GemaTiendaViewModel @Inject constructor(
             is GemaTiendaUiEvent.ShowCanjearConfirmation -> showCanjearConfirmation(event.recompensa)
             is GemaTiendaUiEvent.ConfirmCanjear -> confirmCanjear()
             is GemaTiendaUiEvent.DismissCanjearConfirmation -> dismissCanjearConfirmation()
-            is GemaTiendaUiEvent.ClearError -> clearError()
-            is GemaTiendaUiEvent.ClearSuccessMessage -> clearSuccessMessage()
         }
     }
 
@@ -89,36 +91,33 @@ class GemaTiendaViewModel @Inject constructor(
                 )
                 _uiState.update { it.copy(puntosDisponibles = puntos) }
             } catch (e: Exception) {
+                Timber.e(e, "loadPuntosDisponibles falló")
             }
         }
     }
 
     private fun loadRecompensas() {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            _uiState.update { it.copy(isLoading = true) }
             try {
                 val recompensas = getRecompensasGemaUseCase()
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        recompensas = recompensas,
-                        errorMessage = null
+                        recompensas = recompensas
                     )
                 }
             } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        errorMessage = e.message ?: "Error desconocido"
-                    )
-                }
+                Timber.e(e, "loadRecompensas falló")
+                _uiState.update { it.copy(isLoading = false) }
+                emitError(e.message ?: "Error desconocido")
             }
         }
     }
 
     private fun loadRecompensasFromRemote() {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            _uiState.update { it.copy(isLoading = true) }
             try {
                 val result = getRecompensasRemoteUseCase(_uiState.value.gemaId)
 
@@ -128,11 +127,8 @@ class GemaTiendaViewModel @Inject constructor(
                         loadRecompensas()
                     }
                     is Resource.Error -> {
-                        _uiState.update {
-                            it.copy(
-                                errorMessage = "No se pudo sincronizar: ${result.message}. Mostrando datos locales."
-                            )
-                        }
+                        Timber.w("Sincronización remota falló: %s", result.message)
+                        emitError("No se pudo sincronizar. Mostrando datos locales.")
                         loadRecompensas()
                         loadPuntosDisponibles()
                     }
@@ -140,11 +136,8 @@ class GemaTiendaViewModel @Inject constructor(
                     }
                 }
             } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        errorMessage = "Error al sincronizar: ${e.message}. Mostrando datos locales."
-                    )
-                }
+                Timber.e(e, "loadRecompensasFromRemote falló")
+                emitError("Error al sincronizar. Mostrando datos locales.")
                 loadRecompensas()
                 loadPuntosDisponibles()
             }
@@ -153,11 +146,9 @@ class GemaTiendaViewModel @Inject constructor(
 
     private fun showCanjearConfirmation(recompensa: RecompensaGema) {
         if (_uiState.value.puntosDisponibles < recompensa.precio) {
-            _uiState.update {
-                it.copy(
-                    errorMessage = "No tienes suficientes puntos. Necesitas ${recompensa.precio} puntos y tienes ${_uiState.value.puntosDisponibles}."
-                )
-            }
+            emitError(
+                "No tienes suficientes puntos. Necesitas ${recompensa.precio} puntos y tienes ${_uiState.value.puntosDisponibles}."
+            )
             return
         }
 
@@ -191,21 +182,27 @@ class GemaTiendaViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         processingRecompensaId = null,
-                        recompensaToCanjear = null,
-                        successMessage = "¡Has canjeado \"${recompensa.titulo}\" exitosamente!"
+                        recompensaToCanjear = null
                     )
                 }
+
+                _uiEffect.send(
+                    GemaTiendaUiEffect.ShowSuccess(
+                        "¡Has canjeado \"${recompensa.titulo}\" exitosamente!"
+                    )
+                )
 
                 loadRecompensas()
 
             } catch (e: Exception) {
+                Timber.e(e, "confirmCanjear falló")
                 _uiState.update {
                     it.copy(
-                        errorMessage = "Error al canjear recompensa: ${e.message}",
                         processingRecompensaId = null,
                         recompensaToCanjear = null
                     )
                 }
+                emitError("Error al canjear recompensa")
             }
         }
     }
@@ -219,11 +216,9 @@ class GemaTiendaViewModel @Inject constructor(
         }
     }
 
-    private fun clearError() {
-        _uiState.update { it.copy(errorMessage = null) }
-    }
-
-    private fun clearSuccessMessage() {
-        _uiState.update { it.copy(successMessage = null) }
+    private fun emitError(message: String) {
+        viewModelScope.launch {
+            _uiEffect.send(GemaTiendaUiEffect.ShowError(message))
+        }
     }
 }
