@@ -7,4 +7,6 @@ sealed interface RegisterUiEvent {
     data class OnConfirmPasswordChange(val value: String) : RegisterUiEvent
     data class OnRoleChange(val role: String) : RegisterUiEvent
     data object SubmitRegister : RegisterUiEvent
+    data object UserMessageShown : RegisterUiEvent
+    data object NavigationHandled : RegisterUiEvent
 }

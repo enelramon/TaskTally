@@ -4,23 +4,17 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.TrendingUp
-import androidx.compose.material.icons.filled.CalendarToday
-import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import edu.ucne.tasktally.presentation.componentes.ActionButtons.ActionButtonsRow
 import edu.ucne.tasktally.presentation.componentes.CircularLoadingIndicator
 import edu.ucne.tasktally.presentation.componentes.ProfileHeader.ProfileHeader
-import edu.ucne.tasktally.presentation.componentes.StatsCard.StatsCard
 import edu.ucne.tasktally.ui.theme.TaskTallyTheme
 
 @Composable
@@ -30,26 +24,59 @@ fun PerfilScreen(
     onNavigateToZona: () -> Unit = {}
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
 
-    if (state.isLoading) {
-        CircularLoadingIndicator()
-    } else {
-        PerfilBody(
-            state = state,
-            onLogout = onLogout,
-            onNavigateToZona = onNavigateToZona
-        )
+    LaunchedEffect(state.userMessage) {
+        state.userMessage?.let { message ->
+            snackbarHostState.showSnackbar(message)
+            viewModel.onEvent(PerfilUiEvent.UserMessageShown)
+        }
+    }
+
+    LaunchedEffect(state.navigateToZona) {
+        if (state.navigateToZona) {
+            viewModel.onEvent(PerfilUiEvent.NavigationHandled)
+            onNavigateToZona()
+        }
+    }
+
+    LaunchedEffect(state.shouldLogout) {
+        if (state.shouldLogout) {
+            viewModel.onEvent(PerfilUiEvent.NavigationHandled)
+            onLogout()
+        }
+    }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) }
+    ) { innerPadding ->
+        if (state.isLoading) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularLoadingIndicator()
+            }
+        } else {
+            PerfilBody(
+                state = state,
+                onEvent = viewModel::onEvent,
+                modifier = Modifier.padding(innerPadding)
+            )
+        }
     }
 }
 
 @Composable
 fun PerfilBody(
     state: PerfilUiState,
-    onLogout: () -> Unit,
-    onNavigateToZona: () -> Unit
+    onEvent: (PerfilUiEvent) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(20.dp),
@@ -63,7 +90,7 @@ fun PerfilBody(
         Spacer(modifier = Modifier.height(24.dp))
 
         Button(
-            onClick = onNavigateToZona,
+            onClick = { onEvent(PerfilUiEvent.OnNavigateToZona) },
             modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.primary
@@ -83,7 +110,7 @@ fun PerfilBody(
         Spacer(modifier = Modifier.height(16.dp))
 
         Button(
-            onClick = onLogout,
+            onClick = { onEvent(PerfilUiEvent.OnLogout) },
             modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.error
@@ -111,8 +138,7 @@ fun PerfilScreenPreview() {
                 currentStreak = 5,
                 totalPoints = 250
             ),
-            onLogout = {},
-            onNavigateToZona = {}
+            onEvent = {}
         )
     }
 }

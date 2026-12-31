@@ -7,5 +7,6 @@ data class GemaTareasUiState(
     val tareas: List<TareaGema> = emptyList(),
     val selectedDay: String? = null,
     val gemaId: Int = 0,
-    val processingTaskId: String? = null
+    val processingTaskId: String? = null,
+    val userMessage: String? = null
 )

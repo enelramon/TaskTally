@@ -6,12 +6,10 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import edu.ucne.tasktally.domain.common.Resource
 import edu.ucne.tasktally.domain.usecases.auth.GetCurrentUserUseCase
 import edu.ucne.tasktally.domain.usecases.gema.zona.JoinZoneRemoteUseCase
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -25,9 +23,6 @@ class ZoneAccessViewModel @Inject constructor(
 
     private val _state = MutableStateFlow(ZoneAccessUiState())
     val state: StateFlow<ZoneAccessUiState> = _state.asStateFlow()
-
-    private val _uiEffect = Channel<ZoneAccessUiEffect>(Channel.BUFFERED)
-    val uiEffect = _uiEffect.receiveAsFlow()
 
     private var currentGemaId: Int? = null
 
@@ -48,13 +43,17 @@ class ZoneAccessViewModel @Inject constructor(
             is ZoneAccessUiEvent.OnZoneCodeChange ->
                 _state.update { it.copy(zoneCode = event.zoneCode.uppercase()) }
             ZoneAccessUiEvent.JoinZone -> joinZone()
+            ZoneAccessUiEvent.UserMessageShown ->
+                _state.update { it.copy(userMessage = null) }
+            ZoneAccessUiEvent.ZoneAccessHandled ->
+                _state.update { it.copy(hasZoneAccess = false) }
         }
     }
 
     private fun joinZone() {
         val gemaId = currentGemaId
         if (gemaId == null) {
-            emitEffect(ZoneAccessUiEffect.ShowMessage("Error: No se pudo identificar el usuario"))
+            _state.update { it.copy(userMessage = "Error: No se pudo identificar el usuario") }
             return
         }
 
@@ -72,36 +71,32 @@ class ZoneAccessViewModel @Inject constructor(
                             _state.update {
                                 it.copy(
                                     isLoading = false,
-                                    zoneCode = ""
+                                    zoneCode = "",
+                                    hasZoneAccess = true,
+                                    userMessage = "¡Te has unido a $zoneName exitosamente!"
                                 )
                             }
-                            _uiEffect.send(
-                                ZoneAccessUiEffect.ShowMessage("¡Te has unido a $zoneName exitosamente!")
-                            )
-                            _uiEffect.send(ZoneAccessUiEffect.ZoneAccessGranted)
                         }
                         is Resource.Error -> {
                             Timber.w("joinZone falló: %s", resource.message)
-                            _state.update { it.copy(isLoading = false) }
-                            _uiEffect.send(
-                                ZoneAccessUiEffect.ShowMessage(
-                                    resource.message ?: "Error al unirse a la zona"
+                            _state.update {
+                                it.copy(
+                                    isLoading = false,
+                                    userMessage = resource.message ?: "Error al unirse a la zona"
                                 )
-                            )
+                            }
                         }
                     }
                 }
             } catch (e: Exception) {
                 Timber.e(e, "joinZone falló")
-                _state.update { it.copy(isLoading = false) }
-                emitEffect(ZoneAccessUiEffect.ShowMessage("Error inesperado al unirse a la zona"))
+                _state.update {
+                    it.copy(
+                        isLoading = false,
+                        userMessage = "Error inesperado al unirse a la zona"
+                    )
+                }
             }
-        }
-    }
-
-    private fun emitEffect(effect: ZoneAccessUiEffect) {
-        viewModelScope.launch {
-            _uiEffect.send(effect)
         }
     }
 }

@@ -20,6 +20,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import edu.ucne.tasktally.domain.models.TareaGema
 import edu.ucne.tasktally.presentation.componentes.CircularLoadingIndicator
 import edu.ucne.tasktally.presentation.componentes.TareaCard.GemaTareaCard
+import edu.ucne.tasktally.ui.theme.TaskTallyTheme
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -35,12 +36,10 @@ fun GemaTareasScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    LaunchedEffect(Unit) {
-        viewModel.uiEffect.collect { effect ->
-            when (effect) {
-                is GemaTareasUiEffect.ShowError ->
-                    snackbarHostState.showSnackbar(effect.message)
-            }
+    LaunchedEffect(uiState.userMessage) {
+        uiState.userMessage?.let { message ->
+            snackbarHostState.showSnackbar(message)
+            viewModel.onEvent(GemaTareasUiEvent.UserMessageShown)
         }
     }
 
@@ -253,11 +252,38 @@ private fun EmptyTasksMessage() {
 @Preview(showBackground = true)
 @Composable
 private fun GemaTareasContentEmptyPreview() {
-    GemaTareasContent(
-        uiState = GemaTareasUiState(isLoading = false, tareas = emptyList()),
-        snackbarHostState = remember { SnackbarHostState() },
-        onEvent = {}
-    )
+    TaskTallyTheme {
+        GemaTareasContent(
+            uiState = GemaTareasUiState(isLoading = false, tareas = emptyList()),
+            snackbarHostState = remember { SnackbarHostState() },
+            onEvent = {}
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Preview(showBackground = true)
+@Composable
+private fun GemaTareasContentPopulatedPreview() {
+    TaskTallyTheme {
+        GemaTareasContent(
+            uiState = GemaTareasUiState(
+                isLoading = false,
+                tareas = listOf(
+                    TareaGema(
+                        tareaId = "1",
+                        titulo = "Ordenar la habitación",
+                        descripcion = "Guardar juguetes y tender la cama",
+                        puntos = 50,
+                        estado = "pendiente",
+                        nombreImgVector = "img0_yellow_tree"
+                    )
+                )
+            ),
+            snackbarHostState = remember { SnackbarHostState() },
+            onEvent = {}
+        )
+    }
 }
 
 @Composable

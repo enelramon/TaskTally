@@ -4,6 +4,7 @@ data class LoginUiState(
     val username: String = "",
     val password: String = "",
     val isLoading: Boolean = false,
+    val userMessage: String? = null,
     val currentUser: UserUiState? = null,
     val hasZoneAccess: Boolean = false
 )

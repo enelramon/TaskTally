@@ -22,6 +22,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import edu.ucne.tasktally.domain.models.RecompensaGema
 import edu.ucne.tasktally.presentation.componentes.CircularLoadingIndicator
 import edu.ucne.tasktally.presentation.componentes.RecompensaCard.GemaRecompensaCard
+import edu.ucne.tasktally.ui.theme.TaskTallyTheme
 
 /**
  * Composable con estado: obtiene el ViewModel, colecta estado y efectos,
@@ -35,20 +36,13 @@ fun GemaTiendaScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    LaunchedEffect(Unit) {
-        viewModel.uiEffect.collect { effect ->
-            when (effect) {
-                is GemaTiendaUiEffect.ShowError ->
-                    snackbarHostState.showSnackbar(
-                        message = effect.message,
-                        duration = SnackbarDuration.Short
-                    )
-                is GemaTiendaUiEffect.ShowSuccess ->
-                    snackbarHostState.showSnackbar(
-                        message = effect.message,
-                        duration = SnackbarDuration.Short
-                    )
-            }
+    LaunchedEffect(uiState.userMessage) {
+        uiState.userMessage?.let { message ->
+            snackbarHostState.showSnackbar(
+                message = message,
+                duration = SnackbarDuration.Short
+            )
+            viewModel.onEvent(GemaTiendaUiEvent.UserMessageShown)
         }
     }
 
@@ -269,16 +263,18 @@ private fun EmptyRecompensasMessage() {
 @Preview(showBackground = true)
 @Composable
 private fun GemaTiendaContentEmptyPreview() {
-    GemaTiendaContent(
-        uiState = GemaTiendaUiState(
-            isLoading = false,
-            recompensas = emptyList(),
-            gemaName = "Ana",
-            puntosDisponibles = 120
-        ),
-        snackbarHostState = remember { SnackbarHostState() },
-        onEvent = {}
-    )
+    TaskTallyTheme {
+        GemaTiendaContent(
+            uiState = GemaTiendaUiState(
+                isLoading = false,
+                recompensas = emptyList(),
+                gemaName = "Ana",
+                puntosDisponibles = 120
+            ),
+            snackbarHostState = remember { SnackbarHostState() },
+            onEvent = {}
+        )
+    }
 }
 
 @Composable

@@ -6,4 +6,5 @@ sealed interface LoginUiEvent {
     data object SubmitLogin : LoginUiEvent
     data object Logout : LoginUiEvent
     data object RefreshZoneAccess : LoginUiEvent
+    data object UserMessageShown : LoginUiEvent
 }

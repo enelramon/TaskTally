@@ -47,14 +47,17 @@ fun RegisterScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    LaunchedEffect(Unit) {
-        viewModel.uiEffect.collect { effect ->
-            when (effect) {
-                is RegisterUiEffect.ShowError ->
-                    snackbarHostState.showSnackbar(effect.message)
-                is RegisterUiEffect.RegisterSuccess ->
-                    onRegisterSuccess()
-            }
+    LaunchedEffect(uiState.userMessage) {
+        uiState.userMessage?.let { message ->
+            snackbarHostState.showSnackbar(message)
+            viewModel.onEvent(RegisterUiEvent.UserMessageShown)
+        }
+    }
+
+    LaunchedEffect(uiState.registrationSuccess) {
+        if (uiState.registrationSuccess) {
+            viewModel.onEvent(RegisterUiEvent.NavigationHandled)
+            onRegisterSuccess()
         }
     }
 

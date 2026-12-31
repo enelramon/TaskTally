@@ -9,14 +9,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,29 +39,25 @@ fun CreateTareaScreen(
     onNavigateBack: () -> Unit = {}
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(tareaId) {
         if (tareaId != null) {
-            viewModel.loadTareaParaEdicion(tareaId)
+            viewModel.onEvent(TareaUiEvent.LoadForEdit(tareaId))
+        }
+    }
+
+    LaunchedEffect(state.userMessage) {
+        state.userMessage?.let { message ->
+            snackbarHostState.showSnackbar(message)
+            viewModel.onEvent(TareaUiEvent.UserMessageShown)
         }
     }
 
     LaunchedEffect(state.navigateBack) {
         if (state.navigateBack) {
-            viewModel.onNavigationHandled()
+            viewModel.onEvent(TareaUiEvent.NavigationHandled)
             onNavigateBack()
-        }
-    }
-
-    state.message?.let { message ->
-        LaunchedEffect(message) {
-            viewModel.onMessageShown()
-        }
-    }
-
-    state.error?.let { error ->
-        LaunchedEffect(error) {
-            viewModel.onMessageShown()
         }
     }
 
@@ -76,6 +72,7 @@ fun CreateTareaScreen(
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -89,7 +86,7 @@ fun CreateTareaScreen(
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(
-                            Icons.Default.ArrowBack,
+                            Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Volver",
                             tint = MaterialTheme.colorScheme.primary
                         )

@@ -9,14 +9,13 @@ import edu.ucne.tasktally.domain.usecases.mentor.GetTareasRecompensasMentorRemot
 import edu.ucne.tasktally.domain.usecases.mentor.tarea.DeleteTareaMentorUseCase
 import edu.ucne.tasktally.domain.usecases.mentor.tarea.ObserveTareasByMentorIdLocalUseCase
 import edu.ucne.tasktally.domain.usecases.sync.TriggerSyncUseCase
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import timber.log.Timber
 import javax.inject.Inject
 
 @HiltViewModel
@@ -37,12 +36,15 @@ class ListTareaViewModel @Inject constructor(
 
     private fun loadInitialData() {
         viewModelScope.launch {
-            val userData = withContext(Dispatchers.IO) {
-                getCurrentUserUseCase().first()
+            try {
+                val userData = getCurrentUserUseCase().first()
+                val username = userData.username ?: "Mentor"
+                _state.update { it.copy(mentorName = username) }
+                onEvent(ListTareaUiEvent.Load)
+            } catch (e: Exception) {
+                Timber.e(e, "loadInitialData falló")
+                _state.update { it.copy(userMessage = "Error al cargar perfil de mentor") }
             }
-            val username = userData.username ?: "Mentor"
-            _state.update { it.copy(mentorName = username) }
-            onEvent(ListTareaUiEvent.Load)
         }
     }
 
@@ -50,73 +52,63 @@ class ListTareaViewModel @Inject constructor(
         when (event) {
             ListTareaUiEvent.Load -> loadTareas()
             ListTareaUiEvent.Refresh -> loadTareas()
-            ListTareaUiEvent.CreateNew -> {
+            ListTareaUiEvent.CreateNew ->
                 _state.update { it.copy(navigateToCreate = true) }
-            }
-
-            is ListTareaUiEvent.Edit -> {
-                _state.update { it.copy(navigateToEdit = event.tarea) }
-            }
-
-            is ListTareaUiEvent.ShowDeleteConfirmation -> {
+            is ListTareaUiEvent.Edit ->
+                _state.update { it.copy(navigateToEditId = event.tarea.tareaId) }
+            is ListTareaUiEvent.ShowDeleteConfirmation ->
                 _state.update { it.copy(tareaToDelete = event.tarea) }
-            }
-
             ListTareaUiEvent.ConfirmDelete -> confirmDelete()
-            ListTareaUiEvent.DismissDeleteConfirmation -> {
+            ListTareaUiEvent.DismissDeleteConfirmation ->
                 _state.update { it.copy(tareaToDelete = null) }
-            }
+            ListTareaUiEvent.UserMessageShown ->
+                _state.update { it.copy(userMessage = null) }
+            ListTareaUiEvent.NavigationHandled ->
+                _state.update { it.copy(navigateToCreate = false, navigateToEditId = null) }
         }
     }
 
     private fun loadTareas() {
         viewModelScope.launch {
-            _state.update { it.copy(isLoading = true, error = null) }
+            _state.update { it.copy(isLoading = true) }
 
             try {
-                val userData = withContext(Dispatchers.IO) {
-                    getCurrentUserUseCase().first()
-                }
+                val userData = getCurrentUserUseCase().first()
                 val mentorId = userData.mentorId
 
                 if (mentorId == null) {
-                    _state.update { it.copy(isLoading = false, error = "No se encontró ID mentor") }
+                    _state.update {
+                        it.copy(isLoading = false, userMessage = "No se encontró ID mentor")
+                    }
                     return@launch
                 }
 
-                val syncResult = withContext(Dispatchers.IO) {
-                    observeAllUseCaseRemote(mentorId = mentorId)
+                when (val syncResult = observeAllUseCaseRemote(mentorId = mentorId)) {
+                    is Resource.Error -> {
+                        Timber.w("Sincronización remota de tareas falló: %s", syncResult.message)
+                        _state.update {
+                            it.copy(
+                                userMessage = "No se pudo sincronizar. Mostrando datos locales."
+                            )
+                        }
+                    }
+                    is Resource.Success, is Resource.Loading -> Unit
                 }
 
-                withContext(Dispatchers.IO) {
-                    observeTareasByMentorIdLocalUseCase(mentorId).collect { tareasMentor ->
-                        val (message, error) = when (syncResult) {
-                            is Resource.Success -> {
-                                Pair("Datos sincronizados correctamente", null)
-                            }
-                            is Resource.Error -> {
-                                Pair(null, "Error de sincronización: ${syncResult.message}. Mostrando datos locales.")
-                            }
-                            else -> Pair(null, null)
-                        }
-
-                        withContext(Dispatchers.Main) {
-                            _state.update {
-                                it.copy(
-                                    isLoading = false,
-                                    tareas = tareasMentor,
-                                    message = message,
-                                    error = error
-                                )
-                            }
-                        }
+                observeTareasByMentorIdLocalUseCase(mentorId).collect { tareasMentor ->
+                    _state.update {
+                        it.copy(
+                            isLoading = false,
+                            tareas = tareasMentor
+                        )
                     }
                 }
             } catch (e: Exception) {
+                Timber.e(e, "loadTareas falló")
                 _state.update {
                     it.copy(
                         isLoading = false,
-                        error = e.message ?: "Error al cargar las tareas locales"
+                        userMessage = e.message ?: "Error al cargar las tareas locales"
                     )
                 }
             }
@@ -130,39 +122,25 @@ class ListTareaViewModel @Inject constructor(
             _state.update { it.copy(isDeleting = true) }
 
             try {
-                withContext(Dispatchers.IO) {
-                    deleteTareaMentorUseCase(tarea)
-                    triggerSyncUseCase()
-                }
+                deleteTareaMentorUseCase(tarea)
+                triggerSyncUseCase()
                 _state.update {
                     it.copy(
                         isDeleting = false,
                         tareaToDelete = null,
-                        message = "Tarea eliminada y sincronizada correctamente"
+                        userMessage = "Tarea eliminada correctamente"
                     )
                 }
             } catch (e: Exception) {
+                Timber.e(e, "confirmDelete tarea falló")
                 _state.update {
                     it.copy(
                         isDeleting = false,
                         tareaToDelete = null,
-                        error = e.message ?: "Error al eliminar la tarea"
+                        userMessage = e.message ?: "Error al eliminar la tarea"
                     )
                 }
             }
         }
-    }
-
-    fun onNavigationHandled() {
-        _state.update {
-            it.copy(
-                navigateToCreate = false,
-                navigateToEdit = null
-            )
-        }
-    }
-
-    fun onMessageShown() {
-        _state.update { it.copy(message = null, error = null) }
     }
 }
