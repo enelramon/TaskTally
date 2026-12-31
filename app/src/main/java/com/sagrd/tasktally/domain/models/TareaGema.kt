@@ -1,21 +1,15 @@
 package com.sagrd.tasktally.domain.models
 
-import java.util.UUID
-
+/** Una tarea tal como la ve una Gema en el periodo actual. */
 data class TareaGema(
-    val tareaId: String = UUID.randomUUID().toString(),
-    val remoteId: Int? = null,
-
+    val tareaId: String,
     val titulo: String,
-    val estado: String,
+    val descripcion: String = "",
     val puntos: Int,
-    val descripcion: String,
+    val estado: EstadoEjecucion = EstadoEjecucion.PENDIENTE,
+    val alcance: AlcanceTarea = AlcanceTarea.CADA_GEMA,
+    val periodo: Long = 0,
     val nombreImgVector: String? = null,
-    val dia: String? = null,
-    val gemaCompletoNombre: String? = null,
-
-    val isPendingCreate: Boolean = true,
-    val isPendingUpdate: Boolean = false,
-    val isPendingDelete: Boolean = false
+    /** Nombre de la otra Gema que tomó una tarea compartida; `null` si está libre o es propia. */
+    val tomadaPor: String? = null
 )
-

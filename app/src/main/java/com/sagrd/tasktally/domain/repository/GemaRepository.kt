@@ -2,27 +2,19 @@ package com.sagrd.tasktally.domain.repository
 
 import com.sagrd.tasktally.domain.common.Resource
 import com.sagrd.tasktally.domain.models.RecompensaGema
-import com.sagrd.tasktally.domain.models.SyncSummary
 import com.sagrd.tasktally.domain.models.TareaGema
-import com.sagrd.tasktally.domain.models.Zona
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import java.time.LocalDate
 
 interface GemaRepository {
-    //region Tareas
-    suspend fun getTareasRemote(gemaId: Int): Resource<List<TareaGema>>
-    fun observeTareas(): Flow<List<TareaGema>>
-    suspend fun iniciarTareaGema(gemaId: Int, tareaId: String)
-    suspend fun completarTareaGema(gemaId: Int, tareaId: String)
-    //endregion
+    fun observeTareasDelDia(zonaId: String, gemaId: String, fecha: LocalDate): Flow<List<TareaGema>>
+    suspend fun iniciarTarea(zonaId: String, gemaId: String, tarea: TareaGema): Resource<Unit>
+    suspend fun completarTarea(zonaId: String, gemaId: String, tarea: TareaGema): Resource<Unit>
+    fun observeRecompensas(zonaId: String): Flow<List<RecompensaGema>>
+    suspend fun canjearRecompensa(zonaId: String, gemaId: String, recompensa: RecompensaGema): Resource<Unit>
 
-    //region Recompensas
-    suspend fun getRecompensasRemote(gemaId: Int): Resource<List<RecompensaGema>>
-    fun observeRecompensas(): Flow<List<RecompensaGema>>
-    suspend fun canjearRecompensa(recompensaId: String, gemaId: Int): Resource<Unit>
-    //endregion
-
-    suspend fun getZoneInfo(gemaId: Int, zoneId: Int): Zona
-
-    suspend fun postPendingEstadosTareas(gemaId: Int): Resource<SyncSummary>
-    suspend fun postPendingCanjearRecompensas(gemaId: Int): Resource<Unit>
+    /** Último cambio rechazado por el servidor al sincronizar. */
+    val rechazo: StateFlow<String?>
+    fun rechazoAtendido()
 }

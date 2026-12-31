@@ -8,5 +8,7 @@ data class PerfilUiState(
     val totalPoints: Int = 0,
     val userMessage: String? = null,
     val navigateToZona: Boolean = false,
-    val shouldLogout: Boolean = false
+    val shouldLogout: Boolean = false,
+    val isGema: Boolean = false,
+    val confirmarSalida: Boolean = false
 )

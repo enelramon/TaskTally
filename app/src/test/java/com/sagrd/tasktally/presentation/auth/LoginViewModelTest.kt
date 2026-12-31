@@ -7,7 +7,8 @@ import com.sagrd.tasktally.domain.usecases.auth.GetAuthStatusUseCase
 import com.sagrd.tasktally.domain.usecases.auth.GetCurrentUserUseCase
 import com.sagrd.tasktally.domain.usecases.auth.LogoutUseCase
 import com.sagrd.tasktally.domain.usecases.auth.SignInWithGoogleUseCase
-import com.sagrd.tasktally.domain.usecases.gema.CheckGemaZoneAccessUseCase
+import com.sagrd.tasktally.domain.repository.QrScannerClient
+import com.sagrd.tasktally.domain.usecases.auth.LinkGemaWithQrUseCase
 import com.sagrd.tasktally.util.MainDispatcherRule
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -34,7 +35,8 @@ class LoginViewModelTest {
     private lateinit var logoutUseCase: LogoutUseCase
     private lateinit var getAuthStatusUseCase: GetAuthStatusUseCase
     private lateinit var getCurrentUserUseCase: GetCurrentUserUseCase
-    private lateinit var checkGemaZoneAccessUseCase: CheckGemaZoneAccessUseCase
+    private lateinit var linkGemaWithQrUseCase: LinkGemaWithQrUseCase
+    private lateinit var qrScannerClient: QrScannerClient
 
     @Before
     fun setup() {
@@ -42,7 +44,8 @@ class LoginViewModelTest {
         logoutUseCase = mockk()
         getAuthStatusUseCase = mockk()
         getCurrentUserUseCase = mockk()
-        checkGemaZoneAccessUseCase = mockk()
+        linkGemaWithQrUseCase = mockk()
+        qrScannerClient = mockk()
 
         every { getAuthStatusUseCase() } returns flowOf(false)
     }
@@ -52,7 +55,8 @@ class LoginViewModelTest {
         logoutUseCase = logoutUseCase,
         getAuthStatusUseCase = getAuthStatusUseCase,
         getCurrentUserUseCase = getCurrentUserUseCase,
-        checkGemaZoneAccessUseCase = checkGemaZoneAccessUseCase
+        linkGemaWithQrUseCase = linkGemaWithQrUseCase,
+        qrScannerClient = qrScannerClient
     )
 
     @Test
@@ -94,7 +98,7 @@ class LoginViewModelTest {
     }
 
     @Test
-    fun `sesion persistente de tutor habilita hasZoneAccess y conserva zoneId`() = runTest {
+    fun `sesion persistente de tutor deja la sesion lista y conserva zoneId`() = runTest {
         every { getAuthStatusUseCase() } returns flowOf(true)
         every { getCurrentUserUseCase() } returns flowOf(
             UserData(
@@ -113,7 +117,7 @@ class LoginViewModelTest {
         val vm = createViewModel()
 
         assertTrue(vm.isLoggedIn.value)
-        assertTrue(vm.uiState.value.hasZoneAccess)
+        assertTrue(vm.uiState.value.currentUser?.sesionLista == true)
         assertEquals("zona-9", vm.uiState.value.currentUser?.zoneId)
     }
 
@@ -125,6 +129,46 @@ class LoginViewModelTest {
         vm.onEvent(LoginUiEvent.Logout)
 
         assertNull(vm.uiState.value.currentUser)
+        coVerify(exactly = 1) { logoutUseCase() }
+    }
+
+    @Test
+    fun `ScanQr vincula con el texto leido y muestra el error del vinculo`() = runTest {
+        coEvery { qrScannerClient.scanQrCode() } returns Result.success("texto")
+        coEvery { linkGemaWithQrUseCase("texto") } returns Resource.Error("Invitación vencida")
+        val vm = createViewModel()
+
+        vm.onEvent(LoginUiEvent.ScanQr)
+
+        assertEquals("Invitación vencida", vm.uiState.value.userMessage)
+        assertFalse(vm.uiState.value.isLoading)
+    }
+
+    @Test
+    fun `ScanQr cancelado no intenta vincular`() = runTest {
+        coEvery { qrScannerClient.scanQrCode() } returns Result.success(null)
+        val vm = createViewModel()
+
+        vm.onEvent(LoginUiEvent.ScanQr)
+
+        assertNull(vm.uiState.value.userMessage)
+        coVerify(exactly = 0) { linkGemaWithQrUseCase(any()) }
+    }
+
+    @Test
+    fun `vinculo revocado cierra la sesion y explica el motivo`() = runTest {
+        every { getAuthStatusUseCase() } returns flowOf(true)
+        every { getCurrentUserUseCase() } returns flowOf(
+            UserData.EMPTY.copy(userId = "u", role = "gema", vinculoRevocado = true)
+        )
+        coEvery { logoutUseCase() } returns Resource.Success(Unit)
+
+        val vm = createViewModel()
+
+        assertEquals(
+            "Este teléfono fue desvinculado. Pide un QR nuevo a tu tutor.",
+            vm.uiState.value.userMessage
+        )
         coVerify(exactly = 1) { logoutUseCase() }
     }
 }

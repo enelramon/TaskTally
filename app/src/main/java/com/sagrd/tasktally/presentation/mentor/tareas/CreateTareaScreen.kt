@@ -3,6 +3,8 @@ package com.sagrd.tasktally.presentation.mentor.tareas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -12,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,6 +31,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sagrd.tasktally.domain.models.AlcanceTarea
+import com.sagrd.tasktally.domain.models.PeriodicidadTarea
 import com.sagrd.tasktally.presentation.componentes.ImagePickerBottomSheet
 import com.sagrd.tasktally.ui.theme.TaskTallyTheme
 
@@ -181,6 +186,10 @@ fun CreateTareaBody(
                     shape = RoundedCornerShape(8.dp)
                 )
 
+                Spacer(modifier = Modifier.height(16.dp))
+
+                PeriodicidadSelector(state = state, onEvent = onEvent)
+
                 Spacer(modifier = Modifier.height(24.dp))
 
                 ImageSelectorBox(
@@ -214,6 +223,61 @@ fun CreateTareaBody(
             }
         }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PeriodicidadSelector(
+    state: TareaUiState,
+    onEvent: (TareaUiEvent) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text("Se repite", style = MaterialTheme.typography.titleSmall)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PeriodicidadTarea.entries.forEach { opcion ->
+                FilterChip(
+                    selected = state.periodicidad == opcion,
+                    onClick = { onEvent(TareaUiEvent.OnPeriodicidadChange(opcion)) },
+                    label = { Text(opcion.etiqueta()) }
+                )
+            }
+        }
+        if (state.periodicidad == PeriodicidadTarea.DIAS_SEMANA) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DIAS.forEachIndexed { index, nombre ->
+                    FilterChip(
+                        selected = (index + 1) in state.diasSemana,
+                        onClick = { onEvent(TareaUiEvent.OnDiaToggle(index + 1)) },
+                        label = { Text(nombre) }
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text("Quién la hace", style = MaterialTheme.typography.titleSmall)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = state.alcance == AlcanceTarea.CADA_GEMA,
+                onClick = { onEvent(TareaUiEvent.OnAlcanceChange(AlcanceTarea.CADA_GEMA)) },
+                label = { Text("Cada Gema") }
+            )
+            FilterChip(
+                selected = state.alcance == AlcanceTarea.COMPARTIDA,
+                onClick = { onEvent(TareaUiEvent.OnAlcanceChange(AlcanceTarea.COMPARTIDA)) },
+                label = { Text("Una para todas") }
+            )
+        }
+    }
+}
+
+private val DIAS = listOf("Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom")
+
+private fun PeriodicidadTarea.etiqueta() = when (this) {
+    PeriodicidadTarea.DIARIA -> "Diaria"
+    PeriodicidadTarea.DIAS_SEMANA -> "Ciertos días"
+    PeriodicidadTarea.SEMANAL -> "Semanal"
+    PeriodicidadTarea.MENSUAL -> "Mensual"
+    PeriodicidadTarea.UNA_VEZ -> "Una vez"
 }
 
 @Composable

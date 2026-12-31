@@ -17,6 +17,9 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -37,6 +40,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sagrd.tasktally.presentation.componentes.QrCode
+import com.sagrd.tasktally.domain.qr.QrInvitationCodec
 import com.sagrd.tasktally.domain.models.Gema
 import com.sagrd.tasktally.domain.models.Zona
 import com.sagrd.tasktally.ui.theme.TaskTallyTheme
@@ -231,21 +236,92 @@ private fun MentorZoneContent(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
+                Button(onClick = { onEvent(ZonaUiEvent.ShowNuevaGema) }) {
+                    Text("Agregar Gema")
+                }
                 if (state.gemas.isEmpty()) {
                     Text(
-                        text = "No hay gemas en esta zona. La gestión por QR llegará en el siguiente paso.",
+                        text = "Agrega una Gema y muéstrale su código QR.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else {
                     LazyColumn {
-                        items(state.gemas) { gema ->
-                            StudentItem(gema = gema)
+                        items(state.gemas, key = { it.gemaId }) { gema ->
+                            StudentItem(gema = gema) {
+                                Row {
+                                    TextButton(onClick = { onEvent(ZonaUiEvent.MostrarQr(gema.gemaId)) }) {
+                                        Text("Mostrar QR")
+                                    }
+                                    if (gema.vinculada) {
+                                        TextButton(onClick = { onEvent(ZonaUiEvent.Desvincular(gema.gemaId)) }) {
+                                            Text("Desvincular")
+                                        }
+                                    }
+                                    TextButton(onClick = { onEvent(ZonaUiEvent.PedirEliminarGema(gema)) }) {
+                                        Text("Eliminar")
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
         }
+    }
+    GemaDialogs(state = state, onEvent = onEvent)
+}
+
+@Composable
+private fun GemaDialogs(state: ZonaUiState, onEvent: (ZonaUiEvent) -> Unit) {
+    state.nuevaGemaNombre?.let { nombre ->
+        AlertDialog(
+            onDismissRequest = { onEvent(ZonaUiEvent.CancelarNuevaGema) },
+            title = { Text("Nueva Gema") },
+            text = {
+                OutlinedTextField(
+                    value = nombre,
+                    onValueChange = { onEvent(ZonaUiEvent.OnNuevaGemaNombreChange(it)) },
+                    label = { Text("Nombre") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { onEvent(ZonaUiEvent.ConfirmarNuevaGema) }) { Text("Crear") }
+            },
+            dismissButton = {
+                TextButton(onClick = { onEvent(ZonaUiEvent.CancelarNuevaGema) }) { Text("Cancelar") }
+            }
+        )
+    }
+    state.invitacion?.let { invitacion ->
+        AlertDialog(
+            onDismissRequest = { onEvent(ZonaUiEvent.CerrarQr) },
+            title = { Text("Vincular teléfono") },
+            text = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("En el teléfono de la Gema toca \"Soy Gema: escanear QR\". Vence en 14 minutos.")
+                    Spacer(modifier = Modifier.height(12.dp))
+                    QrCode(contenido = QrInvitationCodec.encode(invitacion))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { onEvent(ZonaUiEvent.CerrarQr) }) { Text("Cerrar") }
+            }
+        )
+    }
+    state.gemaPorEliminar?.let { gema ->
+        AlertDialog(
+            onDismissRequest = { onEvent(ZonaUiEvent.CancelarEliminarGema) },
+            title = { Text("Eliminar Gema") },
+            text = { Text("¿Eliminar a ${gema.nombre}? Su teléfono perderá el acceso.") },
+            confirmButton = {
+                TextButton(onClick = { onEvent(ZonaUiEvent.ConfirmarEliminarGema) }) { Text("Eliminar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { onEvent(ZonaUiEvent.CancelarEliminarGema) }) { Text("Cancelar") }
+            }
+        )
     }
 }
 
@@ -307,7 +383,8 @@ private fun GemaZoneContent(
 
 @Composable
 private fun StudentItem(
-    gema: Gema
+    gema: Gema,
+    acciones: @Composable () -> Unit = {}
 ) {
     Card(
         modifier = Modifier
@@ -324,7 +401,7 @@ private fun StudentItem(
                 modifier = Modifier.weight(1f)
             ) {
                 Text(
-                    text = "${gema.nombre} ${gema.apellido ?: ""}".trim(),
+                    text = gema.nombre,
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium
                 )
@@ -336,6 +413,7 @@ private fun StudentItem(
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
+                acciones()
             }
         }
     }
@@ -386,7 +464,6 @@ private fun ZonaMentorContentPreview() {
                 zona = Zona(
                     zonaId = "zona-1",
                     nombre = "Familia Pérez",
-                    joinCode = "",
                     mentorId = "uid-mentor"
                 ),
                 gemas = listOf(

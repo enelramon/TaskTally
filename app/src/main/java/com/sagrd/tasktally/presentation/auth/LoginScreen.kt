@@ -127,7 +127,7 @@ fun LoginContent(
                 uiState = uiState,
                 primaryColor = primaryColor,
                 onGoogleSignInClick = onGoogleSignInClick,
-                onScanQrClick = { onEvent(LoginUiEvent.ScanQrUnavailable) }
+                onScanQrClick = { onEvent(LoginUiEvent.ScanQr) }
             )
         }
     }

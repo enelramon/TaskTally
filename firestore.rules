@@ -41,6 +41,17 @@ service cloud.firestore {
         && gemaDoc(z, g).activo == true;
     }
 
+    // Lectura de una zona: solo el dispositivo vinculado a una Gema activa de ella.
+    function miVinculo() {
+      return /databases/$(database)/documents/vinculos/$(request.auth.uid);
+    }
+    function esGemaDeZona(z) {
+      return isGema()
+        && exists(miVinculo())
+        && get(miVinculo()).data.zonaId == z
+        && esGemaVigente(z, get(miVinculo()).data.gemaId);
+    }
+
     // ---------------------------------------------------------------------
     // Helpers de validación de esquema
     // ---------------------------------------------------------------------
@@ -98,7 +109,11 @@ service cloud.firestore {
 
       // El tutor dueño puede borrarla; la Gema la borra dentro del batch de vínculo
       // (ver gemas/{g} update de vínculo, que exige !existsAfter de este doc).
-      allow delete: if esTutorDeZona(resource.data.zonaId) || isGema();
+      allow delete: if esTutorDeZona(resource.data.zonaId)
+        || (isGema()
+          && !exists(miVinculo())
+          && existsAfter(miVinculo())
+          && getAfter(miVinculo()).data.token == token);
     }
 
     // =====================================================================
@@ -129,7 +144,7 @@ service cloud.firestore {
     // zonas/{z}
     // =====================================================================
     match /zonas/{z} {
-      allow get: if esTutorDeZona(z) || isGema();
+      allow get: if esTutorDeZona(z) || esGemaDeZona(z);
       allow list: if false;
 
       allow create: if isTutor()
@@ -154,7 +169,7 @@ service cloud.firestore {
       // zonas/{z}/gemas/{g}
       // ===================================================================
       match /gemas/{g} {
-        allow read: if esTutorDeZona(z) || isGema();
+        allow read: if esTutorDeZona(z) || esGemaDeZona(z);
 
         allow create: if esTutorDeZona(z)
           && request.resource.data.keys().hasOnly(['nombre', 'dispositivoUid', 'puntosDisponibles', 'puntosGastados', 'activo', 'ultimaOperacionTipo', 'ultimaOperacionId', 'createdAt', 'updatedAt'])
@@ -183,7 +198,7 @@ service cloud.firestore {
         // La Gema solo cambia su propio doc en tres escenarios disjuntos.
         allow update: if isGema()
           && (
-            vinculoPorQr()
+            vinculoPorQr(z, g)
             || completarTarea(z, g)
             || canjearRecompensa(z, g)
           );
@@ -195,8 +210,8 @@ service cloud.firestore {
       // zonas/{z}/tareas/{t}
       // ===================================================================
       match /tareas/{t} {
-        allow read: if esTutorDeZona(z) || isGema();
-        allow list: if esTutorDeZona(z) || isGema();
+        allow read: if esTutorDeZona(z) || esGemaDeZona(z);
+        allow list: if esTutorDeZona(z) || esGemaDeZona(z);
 
         allow create: if esTutorDeZona(z) && tareaValida(request.resource.data, true);
         allow update: if esTutorDeZona(z) && tareaValida(request.resource.data, false)
@@ -208,8 +223,8 @@ service cloud.firestore {
       // zonas/{z}/ejecuciones/{e}
       // ===================================================================
       match /ejecuciones/{e} {
-        allow read: if esTutorDeZona(z) || isGema();
-        allow list: if esTutorDeZona(z) || isGema();
+        allow read: if esTutorDeZona(z) || esGemaDeZona(z);
+        allow list: if esTutorDeZona(z) || esGemaDeZona(z);
 
         // La Gema crea/actualiza su ejecución (iniciar o completar).
         // La integridad de puntos la valida el update de gemas/{g} con getAfter().
@@ -225,8 +240,8 @@ service cloud.firestore {
       // zonas/{z}/recompensas/{r}
       // ===================================================================
       match /recompensas/{r} {
-        allow read: if esTutorDeZona(z) || isGema();
-        allow list: if esTutorDeZona(z) || isGema();
+        allow read: if esTutorDeZona(z) || esGemaDeZona(z);
+        allow list: if esTutorDeZona(z) || esGemaDeZona(z);
 
         allow create: if esTutorDeZona(z) && recompensaValida(request.resource.data, true);
         allow update: if esTutorDeZona(z) && recompensaValida(request.resource.data, false)
@@ -238,8 +253,8 @@ service cloud.firestore {
       // zonas/{z}/canjes/{c}
       // ===================================================================
       match /canjes/{c} {
-        allow read: if esTutorDeZona(z) || isGema();
-        allow list: if esTutorDeZona(z) || isGema();
+        allow read: if esTutorDeZona(z) || esGemaDeZona(z);
+        allow list: if esTutorDeZona(z) || esGemaDeZona(z);
 
         // El canje se crea dentro del batch; su integridad la valida gemas/{g}.
         allow create: if isGema()
@@ -252,6 +267,7 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/zonas/$(z)/recompensas/$(request.resource.data.recompensaId))
           && get(/databases/$(database)/documents/zonas/$(z)/recompensas/$(request.resource.data.recompensaId)).data.disponible == true
           && request.resource.data.precio == get(/databases/$(database)/documents/zonas/$(z)/recompensas/$(request.resource.data.recompensaId)).data.precio
+          && cobraEnEsteBatch(z, request.resource.data.gemaId, 'canje', c)
           && esTimestampServidor(request.resource.data, 'fecha');
         allow update, delete: if false;
       }
@@ -321,7 +337,14 @@ service cloud.firestore {
             data.periodo)
         // el id de ejecución corresponde al alcance de la tarea
         && ejecucionIdValido(z, data, ejecucionId)
+        && (data.estado != 'completada' || cobraEnEsteBatch(z, data.gemaId, 'completar', ejecucionId))
         && data.updatedAt == request.time;
+    }
+
+    // La Gema actualiza su saldo apuntando a esta operación en el mismo batch.
+    function cobraEnEsteBatch(z, g, tipo, id) {
+      return getAfter(/databases/$(database)/documents/zonas/$(z)/gemas/$(g)).data.ultimaOperacionTipo == tipo
+        && getAfter(/databases/$(database)/documents/zonas/$(z)/gemas/$(g)).data.ultimaOperacionId == id;
     }
 
     // en update de ejecuciones, no se cambian tareaId/periodo/gemaId.
@@ -344,9 +367,14 @@ service cloud.firestore {
     // =====================================================================
 
     // 1) Vínculo por QR: solo cambia dispositivoUid, de una Gema activa.
-    function vinculoPorQr() {
+    function vinculoPorQr(z, g) {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['dispositivoUid', 'updatedAt'])
         && resource.data.activo == true
+        // Solo con un vínculo nuevo creado en este batch (que exige la invitación vigente).
+        && !exists(miVinculo())
+        && existsAfter(miVinculo())
+        && getAfter(miVinculo()).data.zonaId == z
+        && getAfter(miVinculo()).data.gemaId == g
         && request.resource.data.dispositivoUid == request.auth.uid
         && request.resource.data.updatedAt == request.time;
     }
@@ -361,11 +389,16 @@ service cloud.firestore {
         && request.resource.data.ultimaOperacionTipo == 'completar'
         && request.resource.data.ultimaOperacionId is string
         && request.resource.data.puntosGastados == resource.data.puntosGastados
+        && noEstabaCompletada(z, request.resource.data.ultimaOperacionId)
         && ejecDespues(z, request.resource.data.ultimaOperacionId).gemaId == g
         && ejecDespues(z, request.resource.data.ultimaOperacionId).estado == 'completada'
         && request.resource.data.puntosDisponibles
              == resource.data.puntosDisponibles + ejecDespues(z, request.resource.data.ultimaOperacionId).puntos
         && request.resource.data.updatedAt == request.time;
+    }
+    function noEstabaCompletada(z, id) {
+      return !exists(/databases/$(database)/documents/zonas/$(z)/ejecuciones/$(id))
+        || get(/databases/$(database)/documents/zonas/$(z)/ejecuciones/$(id)).data.estado != 'completada';
     }
     function ejecDespues(z, id) {
       return getAfter(/databases/$(database)/documents/zonas/$(z)/ejecuciones/$(id)).data;
@@ -378,6 +411,7 @@ service cloud.firestore {
         && resource.data.activo == true
         && request.resource.data.ultimaOperacionTipo == 'canje'
         && request.resource.data.ultimaOperacionId is string
+        && !exists(/databases/$(database)/documents/zonas/$(z)/canjes/$(request.resource.data.ultimaOperacionId))
         && canjeDespues(z, request.resource.data.ultimaOperacionId).gemaId == g
         && request.resource.data.puntosDisponibles
              == resource.data.puntosDisponibles - canjeDespues(z, request.resource.data.ultimaOperacionId).precio

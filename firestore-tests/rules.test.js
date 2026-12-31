@@ -12,18 +12,7 @@ const {
   assertFails,
   assertSucceeds,
 } = require('@firebase/rules-unit-testing');
-const {
-  doc,
-  getDoc,
-  setDoc,
-  updateDoc,
-  deleteDoc,
-  writeBatch,
-  serverTimestamp,
-  Timestamp,
-  collection,
-  getDocs,
-} = require('firebase/firestore');
+const { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, Timestamp, collection, getDocs } = require('firebase/firestore');
 
 const PROJECT_ID = 'tasktally-test';
 const RULES = fs.readFileSync(path.resolve(__dirname, '../firestore.rules'), 'utf8');
@@ -67,6 +56,8 @@ async function seed(env) {
       nombre: 'Gema Dos', dispositivoUid: GEMA2_UID, puntosDisponibles: 10, puntosGastados: 0,
       activo: true, ultimaOperacionTipo: null, ultimaOperacionId: null, createdAt: now, updatedAt: now,
     });
+    await setDoc(doc(db, 'vinculos', GEMA_UID), { zonaId: ZONA, gemaId: GEMA_ID, token: 'seed', createdAt: now });
+    await setDoc(doc(db, 'vinculos', GEMA2_UID), { zonaId: ZONA, gemaId: GEMA_ID_2, token: 'seed', createdAt: now });
     // Tareas
     await setDoc(doc(db, 'zonas', ZONA, 'tareas', 'tareaDiaria'), {
       titulo: 'Tender la cama', descripcion: '', puntos: 10, alcance: 'cada_gema',
@@ -475,5 +466,80 @@ describe('9. Casos positivos', () => {
   it('Gema lee las tareas de su zona', async () => {
     const db = gemaCtx(testEnv).firestore();
     await assertSucceeds(getDocs(collection(db, 'zonas', ZONA, 'tareas')));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 10. Regresiones de seguridad (H1 a H4)
+// ---------------------------------------------------------------------------
+describe('10. Huecos corregidos', () => {
+  const extrano = () => testEnv.authenticatedContext('extrano', { firebase: { sign_in_provider: 'anonymous' } }).firestore();
+
+  async function sembrar(ruta, datos) {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), ...ruta), datos);
+    });
+  }
+
+  it('H1: un anónimo sin invitación no puede apropiarse de una Gema', async () => {
+    await assertFails(updateDoc(doc(extrano(), 'zonas', ZONA, 'gemas', GEMA_ID), {
+      dispositivoUid: 'extrano', updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('H1: la invitación de una Gema no sirve para tomar otra', async () => {
+    await sembrar(['invitaciones', 'tokB'], {
+      zonaId: ZONA, gemaId: GEMA_ID_2, expiraEn: Timestamp.fromMillis(Date.now() + 600000), createdAt: Timestamp.now(),
+    });
+    const db = extrano();
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'vinculos', 'extrano'), { zonaId: ZONA, gemaId: GEMA_ID_2, token: 'tokB', createdAt: serverTimestamp() });
+    batch.update(doc(db, 'zonas', ZONA, 'gemas', GEMA_ID), { dispositivoUid: 'extrano', updatedAt: serverTimestamp() });
+    batch.delete(doc(db, 'invitaciones', 'tokB'));
+    await assertFails(batch.commit());
+  });
+
+  it('un anónimo no puede borrar invitaciones ajenas', async () => {
+    await sembrar(['invitaciones', 'tokC'], {
+      zonaId: ZONA, gemaId: GEMA_ID, expiraEn: Timestamp.fromMillis(Date.now() + 600000), createdAt: Timestamp.now(),
+    });
+    await assertFails(deleteDoc(doc(extrano(), 'invitaciones', 'tokC')));
+  });
+
+  it('H2: una tarea ya completada no se vuelve a cobrar', async () => {
+    const ejecId = `tareaDiaria_${HOY}_${GEMA_ID}`;
+    await sembrar(['zonas', ZONA, 'ejecuciones', ejecId], {
+      tareaId: 'tareaDiaria', periodo: HOY, gemaId: GEMA_ID, estado: 'completada', puntos: 10, updatedAt: Timestamp.now(),
+    });
+    await assertFails(updateDoc(doc(gemaCtx(testEnv).firestore(), 'zonas', ZONA, 'gemas', GEMA_ID), {
+      puntosDisponibles: 60, ultimaOperacionTipo: 'completar', ultimaOperacionId: ejecId, updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('H2: no se puede marcar completada sin cobrar en el mismo batch', async () => {
+    const ejecId = `tareaCompartida_${HOY}`;
+    await assertFails(setDoc(doc(gemaCtx(testEnv).firestore(), 'zonas', ZONA, 'ejecuciones', ejecId), {
+      tareaId: 'tareaCompartida', periodo: HOY, gemaId: GEMA_ID, estado: 'completada', puntos: 20, updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('H3: no se puede crear un canje sin descontar el saldo', async () => {
+    await assertFails(setDoc(doc(gemaCtx(testEnv).firestore(), 'zonas', ZONA, 'canjes', 'gratis'), {
+      gemaId: GEMA_ID, recompensaId: 'recompensaA', precio: 30, fecha: serverTimestamp(),
+    }));
+  });
+
+  it('H4: un anónimo sin vínculo no lee la zona', async () => {
+    const db = extrano();
+    await assertFails(getDoc(doc(db, 'zonas', ZONA)));
+    await assertFails(getDocs(collection(db, 'zonas', ZONA, 'gemas')));
+    await assertFails(getDocs(collection(db, 'zonas', ZONA, 'tareas')));
+  });
+
+  it('H4: un teléfono desvinculado deja de leer', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), 'zonas', ZONA, 'gemas', GEMA_ID), { dispositivoUid: null });
+    });
+    await assertFails(getDoc(doc(gemaCtx(testEnv).firestore(), 'zonas', ZONA, 'gemas', GEMA_ID)));
   });
 });

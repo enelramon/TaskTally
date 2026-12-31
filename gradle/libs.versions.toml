@@ -48,6 +48,8 @@ mockk = "1.13.8"
 archCoreTesting = "2.2.0"
 robolectric = "4.18.1"
 turbine = "1.2.1"
+playServicesCodeScanner = "16.1.0"
+zxing = "3.5.3"
 
 
 [libraries]
@@ -118,6 +120,10 @@ kotlinx-coroutines-play-services = { group = "org.jetbrains.kotlinx", name = "ko
 androidx-credentials = { group = "androidx.credentials", name = "credentials", version.ref = "credentials" }
 androidx-credentials-play-services-auth = { group = "androidx.credentials", name = "credentials-play-services-auth", version.ref = "credentials" }
 googleid = { group = "com.google.android.libraries.identity.googleid", name = "googleid", version.ref = "googleid" }
+
+# QR: escáner de Play Services y generación
+play-services-code-scanner = { group = "com.google.android.gms", name = "play-services-code-scanner", version.ref = "playServicesCodeScanner" }
+zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
 
 # Test
 junit = { group = "junit", name = "junit", version.ref = "junit" }

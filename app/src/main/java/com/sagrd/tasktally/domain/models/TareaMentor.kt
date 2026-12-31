@@ -1,19 +1,14 @@
 package com.sagrd.tasktally.domain.models
 
-import java.util.UUID
-
+/** Definición de una tarea de la zona. `tareaId` vacío significa "todavía sin guardar". */
 data class TareaMentor(
-    val tareaId: String = UUID.randomUUID().toString(),
-    val remoteId: Int? = null,
-
+    val tareaId: String = "",
     val titulo: String,
-    val descripcion: String,
+    val descripcion: String = "",
     val puntos: Int,
-    val repetir: Int,
-    val dias: String? = null,
+    val alcance: AlcanceTarea = AlcanceTarea.CADA_GEMA,
+    val periodicidad: PeriodicidadTarea = PeriodicidadTarea.DIARIA,
+    val diasSemana: List<Int> = emptyList(),
     val nombreImgVector: String? = null,
-
-    val isPendingCreate: Boolean = true,
-    val isPendingUpdate: Boolean = false,
-    val isPendingDelete: Boolean = false
+    val activa: Boolean = true
 )

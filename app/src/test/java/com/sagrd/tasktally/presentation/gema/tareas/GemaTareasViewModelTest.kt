@@ -4,140 +4,64 @@ import com.sagrd.tasktally.domain.common.Resource
 import com.sagrd.tasktally.domain.models.TareaGema
 import com.sagrd.tasktally.domain.models.UserData
 import com.sagrd.tasktally.domain.usecases.auth.GetCurrentUserUseCase
-import com.sagrd.tasktally.domain.usecases.gema.GetTareasRemoteUseCase
-import com.sagrd.tasktally.domain.usecases.gema.tareas.CompletarTareaUseCase
-import com.sagrd.tasktally.domain.usecases.gema.tareas.GetTareasGemaUseCase
-import com.sagrd.tasktally.domain.usecases.gema.tareas.IniciarTareaUseCase
-import com.sagrd.tasktally.domain.usecases.sync.TriggerSyncUseCase
+import com.sagrd.tasktally.domain.usecases.gema.CompletarTareaUseCase
+import com.sagrd.tasktally.domain.usecases.gema.IniciarTareaUseCase
+import com.sagrd.tasktally.domain.usecases.gema.ObserveRechazoGemaUseCase
+import com.sagrd.tasktally.domain.usecases.gema.ObserveTareasDelDiaUseCase
 import com.sagrd.tasktally.util.MainDispatcherRule
-import io.mockk.Runs
 import io.mockk.coEvery
-import io.mockk.coVerify
 import io.mockk.every
-import io.mockk.just
 import io.mockk.mockk
 import io.mockk.verify
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
-@OptIn(ExperimentalCoroutinesApi::class)
 class GemaTareasViewModelTest {
-
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
 
-    private lateinit var getTareasUseCase: GetTareasGemaUseCase
-    private lateinit var iniciarTareaUseCase: IniciarTareaUseCase
-    private lateinit var completarTareaUseCase: CompletarTareaUseCase
-    private lateinit var getCurrentUserUseCase: GetCurrentUserUseCase
-    private lateinit var triggerSyncUseCase: TriggerSyncUseCase
-    private lateinit var getTareasRemoteUseCase: GetTareasRemoteUseCase
+    private val tarea = TareaGema(tareaId = "t", titulo = "Cama", puntos = 10)
+    private val rechazo = MutableStateFlow<String?>(null)
+    private val usuario = mockk<GetCurrentUserUseCase>()
+    private val observar = mockk<ObserveTareasDelDiaUseCase>()
+    private val completar = mockk<CompletarTareaUseCase>()
+    private val observarRechazo = mockk<ObserveRechazoGemaUseCase>(relaxed = true)
 
-    private val sampleUser = UserData(
-        userId = "1",
-        username = "gema1",
-        email = "gema@test.com",
-        role = "gema",
-        mentorId = null,
-        gemaId = "10",
-        zoneId = "5",
-        puntosTotales = null,
-        puntosDisponibles = 100,
-        puntosGastados = 0
-    )
-
-    private val sampleTasks = listOf(
-        TareaGema(
-            tareaId = "t1",
-            titulo = "Limpiar cuarto",
-            descripcion = "Ordenar escritorio y cama",
-            puntos = 30,
-            estado = "pendiente"
+    private fun viewModel(): GemaTareasViewModel {
+        every { usuario() } returns flowOf(
+            UserData.EMPTY.copy(role = "gema", gemaId = "g", zoneId = "z")
         )
-    )
-
-    @Before
-    fun setup() {
-        getTareasUseCase = mockk()
-        iniciarTareaUseCase = mockk(relaxed = true)
-        completarTareaUseCase = mockk(relaxed = true)
-        getCurrentUserUseCase = mockk()
-        triggerSyncUseCase = mockk(relaxed = true)
-        getTareasRemoteUseCase = mockk()
-    }
-
-    private fun createViewModel(): GemaTareasViewModel = GemaTareasViewModel(
-        getTareasUseCase = getTareasUseCase,
-        iniciarTareaUseCase = iniciarTareaUseCase,
-        completarTareaUseCase = completarTareaUseCase,
-        getCurrentUserUseCase = getCurrentUserUseCase,
-        triggerSyncUseCase = triggerSyncUseCase,
-        getTareasRemoteUseCase = getTareasRemoteUseCase
-    )
-
-    @Test
-    fun `carga tareas locales tras sincronizacion remota exitosa`() = runTest {
-        every { getCurrentUserUseCase() } returns flowOf(sampleUser)
-        coEvery { getTareasRemoteUseCase(10) } returns Resource.Success(sampleTasks)
-        coEvery { getTareasUseCase(10, null) } returns sampleTasks
-
-        val vm = createViewModel()
-
-        assertFalse(vm.uiState.value.isLoading)
-        assertNull(vm.uiState.value.userMessage)
-        assertEquals(1, vm.uiState.value.tareas.size)
-        assertEquals("t1", vm.uiState.value.tareas[0].tareaId)
+        every { observar("z", "g", any()) } returns flowOf(listOf(tarea))
+        every { observarRechazo() } returns rechazo
+        return GemaTareasViewModel(usuario, observar, mockk<IniciarTareaUseCase>(), completar, observarRechazo)
     }
 
     @Test
-    fun `expone userMessage en UiState y conserva tareas locales cuando falla sincronizacion remota`() = runTest {
-        every { getCurrentUserUseCase() } returns flowOf(sampleUser)
-        coEvery { getTareasRemoteUseCase(10) } returns Resource.Error("Sin conexión")
-        coEvery { getTareasUseCase(10, null) } returns sampleTasks
-
-        val vm = createViewModel()
-
-        assertNotNull(vm.uiState.value.userMessage)
-        assertEquals(1, vm.uiState.value.tareas.size)
-
-        vm.onEvent(GemaTareasUiEvent.UserMessageShown)
-        assertNull(vm.uiState.value.userMessage)
+    fun `muestra las tareas de la Gema vinculada`() = runTest {
+        assertEquals(listOf(tarea), viewModel().uiState.value.tareas)
     }
 
     @Test
-    fun `iniciarTarea invoca useCase y dispara TriggerSyncUseCase`() = runTest {
-        every { getCurrentUserUseCase() } returns flowOf(sampleUser)
-        coEvery { getTareasRemoteUseCase(10) } returns Resource.Success(sampleTasks)
-        coEvery { getTareasUseCase(10, null) } returns sampleTasks
-        coEvery { iniciarTareaUseCase("t1", 10) } just Runs
+    fun `un error al completar se muestra como mensaje`() = runTest {
+        coEvery { completar("z", "g", tarea) } returns Resource.Error("Ya está completada")
+        val vm = viewModel()
 
-        val vm = createViewModel()
-        vm.onEvent(GemaTareasUiEvent.IniciarTarea("t1"))
+        vm.onEvent(GemaTareasUiEvent.CompletarTarea("t"))
 
-        coVerify(exactly = 1) { iniciarTareaUseCase("t1", 10) }
-        verify(exactly = 1) { triggerSyncUseCase() }
+        assertEquals("Ya está completada", vm.uiState.value.userMessage)
     }
 
     @Test
-    fun `filterByDay actualiza selectedDay y recarga tareas filtradas`() = runTest {
-        every { getCurrentUserUseCase() } returns flowOf(sampleUser)
-        coEvery { getTareasRemoteUseCase(10) } returns Resource.Success(sampleTasks)
-        coEvery { getTareasUseCase(10, null) } returns sampleTasks
-        coEvery { getTareasUseCase(10, "2026-12-30") } returns emptyList()
+    fun `un rechazo al sincronizar llega a la pantalla y se marca atendido`() = runTest {
+        val vm = viewModel()
 
-        val vm = createViewModel()
-        vm.onEvent(GemaTareasUiEvent.FilterByDay("2026-12-30"))
+        rechazo.value = "Otra Gema ya tomó la tarea"
 
-        assertEquals("2026-12-30", vm.uiState.value.selectedDay)
-        assertTrue(vm.uiState.value.tareas.isEmpty())
+        assertEquals("Otra Gema ya tomó la tarea", vm.uiState.value.userMessage)
+        verify { observarRechazo.atendido() }
     }
 }

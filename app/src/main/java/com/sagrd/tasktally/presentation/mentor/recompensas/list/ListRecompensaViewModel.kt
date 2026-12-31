@@ -3,47 +3,46 @@ package com.sagrd.tasktally.presentation.mentor.recompensas.list
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import com.sagrd.tasktally.domain.common.Resource
 import com.sagrd.tasktally.domain.usecases.auth.GetCurrentUserUseCase
-import com.sagrd.tasktally.domain.usecases.mentor.GetTareasRecompensasMentorRemoteUseCase
-import com.sagrd.tasktally.domain.usecases.mentor.recompensa.DeleteRecompensaMentorLocalUseCase
-import com.sagrd.tasktally.domain.usecases.mentor.recompensa.ObserveRecompensasByMentorIdLocalUseCase
-import com.sagrd.tasktally.domain.usecases.sync.TriggerSyncUseCase
+import com.sagrd.tasktally.domain.usecases.mentor.EliminarRecompensaUseCase
+import com.sagrd.tasktally.domain.usecases.mentor.ObserveRechazoMentorUseCase
+import com.sagrd.tasktally.domain.usecases.mentor.ObserveRecompensasUseCase
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import javax.inject.Inject
+import com.sagrd.tasktally.domain.common.Resource
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlin.coroutines.cancellation.CancellationException
 
 @HiltViewModel
 class ListRecompensaViewModel @Inject constructor(
-    private val observeRecompensasByMentorIdUseCase: ObserveRecompensasByMentorIdLocalUseCase,
-    private val deleteRecompensaMentorUseCase: DeleteRecompensaMentorLocalUseCase,
+    private val observarRecompensas: ObserveRecompensasUseCase,
+    private val eliminarRecompensa: EliminarRecompensaUseCase,
     private val getCurrentUserUseCase: GetCurrentUserUseCase,
-    private val getTareasRecompensasMentorRemoteUseCase: GetTareasRecompensasMentorRemoteUseCase,
-    private val triggerSyncUseCase: TriggerSyncUseCase
+    private val observeRechazo: ObserveRechazoMentorUseCase
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ListRecompensaUiState())
     val state: StateFlow<ListRecompensaUiState> = _state.asStateFlow()
 
-    init {
-        loadInitialData()
-    }
+    private var zonaId = ""
+    private var observeJob: Job? = null
 
-    private fun loadInitialData() {
+    init {
+        onEvent(ListRecompensaUiEvent.Load)
         viewModelScope.launch {
-            try {
-                val userData = getCurrentUserUseCase().first()
-                val username = userData.username ?: "Mentor"
-                _state.update { it.copy(mentorName = username) }
-                onEvent(ListRecompensaUiEvent.Load)
-            } catch (e: Exception) {
-                Timber.e(e, "loadInitialData recompensas falló")
-                _state.update { it.copy(userMessage = "Error al cargar perfil de mentor") }
+            observeRechazo().collect { mensaje ->
+                if (mensaje != null) {
+                    _state.update { it.copy(userMessage = mensaje) }
+                    observeRechazo.atendido()
+                }
             }
         }
     }
@@ -69,52 +68,32 @@ class ListRecompensaViewModel @Inject constructor(
     }
 
     private fun loadRecompensas() {
-        viewModelScope.launch {
+        observeJob?.cancel()
+        observeJob = viewModelScope.launch {
             _state.update { it.copy(isLoading = true) }
-
-            try {
-                val userData = getCurrentUserUseCase().first()
-                val mentorId = userData.mentorId?.toIntOrNull()
-
-                if (mentorId == null) {
-                    _state.update {
-                        it.copy(
-                            isLoading = false,
-                            userMessage = "No se encontró el ID del mentor"
-                        )
+            getCurrentUserUseCase()
+                .map { (it.username ?: "Mentor") to it.zoneId.orEmpty() }
+                .distinctUntilChanged()
+                .collectLatest { (nombre, zona) ->
+                    zonaId = zona
+                    _state.update { it.copy(mentorName = nombre) }
+                    if (zona.isBlank()) {
+                        _state.update { it.copy(isLoading = false) }
+                        return@collectLatest
                     }
-                    return@launch
-                }
-
-                when (val syncResult = getTareasRecompensasMentorRemoteUseCase(mentorId = mentorId)) {
-                    is Resource.Error -> {
-                        Timber.w("Sincronización remota de recompensas falló: %s", syncResult.message)
+                    try {
+                        observarRecompensas(zona).collect { recompensas ->
+                            _state.update { it.copy(isLoading = false, recompensas = recompensas) }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Timber.e(e, "No se pudieron cargar las recompensas")
                         _state.update {
-                            it.copy(
-                                userMessage = "No se pudo sincronizar. Mostrando datos locales."
-                            )
+                            it.copy(isLoading = false, userMessage = "No se pudieron cargar las recompensas.")
                         }
                     }
-                    is Resource.Success, is Resource.Loading -> Unit
                 }
-
-                observeRecompensasByMentorIdUseCase(mentorId).collect { recompensasMentor ->
-                    _state.update {
-                        it.copy(
-                            isLoading = false,
-                            recompensas = recompensasMentor
-                        )
-                    }
-                }
-            } catch (e: Exception) {
-                Timber.e(e, "loadRecompensas falló")
-                _state.update {
-                    it.copy(
-                        isLoading = false,
-                        userMessage = e.message ?: "Error al cargar las recompensas locales"
-                    )
-                }
-            }
         }
     }
 
@@ -123,26 +102,13 @@ class ListRecompensaViewModel @Inject constructor(
 
         viewModelScope.launch {
             _state.update { it.copy(isDeleting = true) }
-
-            try {
-                deleteRecompensaMentorUseCase(recompensa)
-                triggerSyncUseCase()
-                _state.update {
-                    it.copy(
-                        isDeleting = false,
-                        recompensaToDelete = null,
-                        userMessage = "Recompensa eliminada correctamente"
-                    )
-                }
-            } catch (e: Exception) {
-                Timber.e(e, "confirmDelete recompensa falló")
-                _state.update {
-                    it.copy(
-                        isDeleting = false,
-                        recompensaToDelete = null,
-                        userMessage = e.message ?: "Error al eliminar la recompensa"
-                    )
-                }
+            val result = eliminarRecompensa(zonaId, recompensa.recompensaId)
+            _state.update {
+                it.copy(
+                    isDeleting = false,
+                    recompensaToDelete = null,
+                    userMessage = if (result is Resource.Error) result.message else "Recompensa eliminada correctamente"
+                )
             }
         }
     }

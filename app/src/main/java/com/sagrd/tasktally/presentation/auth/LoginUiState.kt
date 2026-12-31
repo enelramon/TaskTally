@@ -3,8 +3,7 @@ package com.sagrd.tasktally.presentation.auth
 data class LoginUiState(
     val isLoading: Boolean = false,
     val userMessage: String? = null,
-    val currentUser: UserUiState? = null,
-    val hasZoneAccess: Boolean = false
+    val currentUser: UserUiState? = null
 )
 
 data class UserUiState(
@@ -15,4 +14,8 @@ data class UserUiState(
     val mentorId: String? = null,
     val gemaId: String? = null,
     val zoneId: String? = null
-)
+) {
+    /** Una Gema anónima solo tiene sesión utilizable cuando su vínculo ya existe. */
+    val sesionLista: Boolean
+        get() = role == "mentor" || (role == "gema" && !gemaId.isNullOrBlank())
+}

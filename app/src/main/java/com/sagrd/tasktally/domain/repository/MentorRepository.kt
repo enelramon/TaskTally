@@ -2,37 +2,22 @@ package com.sagrd.tasktally.domain.repository
 
 import com.sagrd.tasktally.domain.common.Resource
 import com.sagrd.tasktally.domain.models.RecompensaMentor
-import com.sagrd.tasktally.domain.models.SyncSummary
 import com.sagrd.tasktally.domain.models.TareaMentor
-import com.sagrd.tasktally.domain.models.Zona
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 
 interface MentorRepository {
-    //region Tareas
-    fun observeTareas(): Flow<List<TareaMentor>>
-    suspend fun getTareaById(id: String): TareaMentor?
-    suspend fun createTareaLocal(tarea: TareaMentor)
-    suspend fun updateTareaLocal(tarea: TareaMentor)
-    suspend fun deleteTareaLocal(tarea: TareaMentor)
-    suspend fun deleteAllTareasLocal(mentorId: Int)
-    //endregion
+    fun observeTareas(zonaId: String): Flow<List<TareaMentor>>
+    suspend fun getTarea(zonaId: String, tareaId: String): TareaMentor?
+    suspend fun saveTarea(zonaId: String, tarea: TareaMentor): Resource<Unit>
+    suspend fun deleteTarea(zonaId: String, tareaId: String): Resource<Unit>
 
-    //region Recompensas
-    fun observeRecompensas(): Flow<List<RecompensaMentor>>
-    suspend fun getRecompensaById(id: String): RecompensaMentor?
-    suspend fun createRecompensaLocal(recompensa: RecompensaMentor)
-    suspend fun updateRecompensaLocal(recompensa: RecompensaMentor)
-    suspend fun deleteRecompensaLocal(recompensa: RecompensaMentor)
-    suspend fun deleteAllRecompensasLocal()
-    //endregion
+    fun observeRecompensas(zonaId: String): Flow<List<RecompensaMentor>>
+    suspend fun getRecompensa(zonaId: String, recompensaId: String): RecompensaMentor?
+    suspend fun saveRecompensa(zonaId: String, recompensa: RecompensaMentor): Resource<Unit>
+    suspend fun deleteRecompensa(zonaId: String, recompensaId: String): Resource<Unit>
 
-    //region Zona
-    suspend fun getZoneInfo(mentorId: Int, zoneId: Int): Zona
-    suspend fun updateZoneCode(mentorId: Int): Resource<String>
-    suspend fun updateZoneName(mentorId: Int, zoneName: String): Resource<String>
-    //endregion
-
-    suspend fun getTareasRecompensasMentor(mentorId: Int): Resource<Unit>
-    suspend fun postPendingTareas(zoneId: Int, mentorId: Int): Resource<SyncSummary>
-    suspend fun postPendingRecompensas(zoneId: Int, mentorId: Int): Resource<SyncSummary>
+    /** Último cambio rechazado por el servidor (las escrituras no esperan respuesta). */
+    val rechazo: StateFlow<String?>
+    fun rechazoAtendido()
 }

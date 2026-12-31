@@ -6,7 +6,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import com.sagrd.tasktally.data.firebase.CredentialStateClearer
 import com.sagrd.tasktally.data.firebase.GoogleCredentialStateClearer
-import com.sagrd.tasktally.data.remote.sync.WorkManagerSyncScheduler
+import com.sagrd.tasktally.data.firebase.GmsQrScannerClient
 import com.sagrd.tasktally.data.repositories.AuthRepositoryImpl
 import com.sagrd.tasktally.data.repositories.GemaRepositoryImpl
 import com.sagrd.tasktally.data.repositories.MentorRepositoryImpl
@@ -15,7 +15,7 @@ import com.sagrd.tasktally.domain.repository.AuthRepository
 import com.sagrd.tasktally.domain.repository.GemaRepository
 import com.sagrd.tasktally.domain.repository.MentorRepository
 import com.sagrd.tasktally.domain.repository.ZonaRepository
-import com.sagrd.tasktally.domain.sync.SyncScheduler
+import com.sagrd.tasktally.domain.repository.QrScannerClient
 import javax.inject.Singleton
 
 @Module
@@ -48,9 +48,9 @@ abstract class RepositoryModule {
 
     @Binds
     @Singleton
-    abstract fun bindSyncScheduler(
-        impl: WorkManagerSyncScheduler
-    ): SyncScheduler
+    abstract fun bindQrScannerClient(
+        impl: GmsQrScannerClient
+    ): QrScannerClient
 
     @Binds
     @Singleton

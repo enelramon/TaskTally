@@ -260,9 +260,7 @@ fun ListTareaScreenPreview() {
                         tareaId = "1",
                         titulo = "Arreglar la habitación",
                         descripcion = "Ordenar y limpiar",
-                        repetir = 1,
                         puntos = 60,
-                        dias = null,
                         nombreImgVector = "img0_yellow_tree"
                     ),
                     TareaMentor(
@@ -270,8 +268,6 @@ fun ListTareaScreenPreview() {
                         titulo = "Barrer la casa",
                         descripcion = "Barrer todas las habitaciones",
                         puntos = 100,
-                        repetir = 2,
-                        dias = "Mon,Wed,Fri",
                         nombreImgVector = "img5_purple_flower"
                     )
                 )

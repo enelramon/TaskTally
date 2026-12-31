@@ -3,12 +3,11 @@ package com.sagrd.tasktally.presentation.mentor.recompensas
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import com.sagrd.tasktally.domain.common.Resource
 import com.sagrd.tasktally.domain.models.RecompensaMentor
+import com.sagrd.tasktally.domain.usecases.mentor.GetRecompensaUseCase
+import com.sagrd.tasktally.domain.usecases.mentor.GuardarRecompensaUseCase
 import com.sagrd.tasktally.domain.usecases.auth.GetCurrentUserUseCase
-import com.sagrd.tasktally.domain.usecases.mentor.recompensa.CreateRecompensaMentorLocalUseCase
-import com.sagrd.tasktally.domain.usecases.mentor.recompensa.GetRecompensaByIdLocalUseCase
-import com.sagrd.tasktally.domain.usecases.mentor.recompensa.UpdateRecompensaMentorUseCase
-import com.sagrd.tasktally.domain.usecases.sync.TriggerSyncUseCase
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,11 +19,9 @@ import javax.inject.Inject
 
 @HiltViewModel
 class RecompensaViewModel @Inject constructor(
-    private val getRecompensaByIdLocalUseCase: GetRecompensaByIdLocalUseCase,
-    private val createRecompensaMentorLocalUseCase: CreateRecompensaMentorLocalUseCase,
-    private val updateRecompensaMentorUseCase: UpdateRecompensaMentorUseCase,
-    private val getCurrentUserUseCase: GetCurrentUserUseCase,
-    private val triggerSyncUseCase: TriggerSyncUseCase
+    private val getRecompensa: GetRecompensaUseCase,
+    private val guardarRecompensa: GuardarRecompensaUseCase,
+    private val getCurrentUserUseCase: GetCurrentUserUseCase
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(RecompensaUiState())
@@ -74,7 +71,7 @@ class RecompensaViewModel @Inject constructor(
             _state.update { it.copy(isLoading = true, isEditing = true) }
 
             try {
-                val recompensa = getRecompensaByIdLocalUseCase(id)
+                val recompensa = getRecompensa(zonaId(), id)
 
                 if (recompensa != null) {
                     _state.update {
@@ -109,100 +106,37 @@ class RecompensaViewModel @Inject constructor(
 
         viewModelScope.launch {
             _state.update { it.copy(isLoading = true, userMessage = null) }
-
             try {
-                val userData = getCurrentUserUseCase().first()
-                val mentorId = userData.mentorId
-
-                if (mentorId == null) {
-                    _state.update {
-                        it.copy(isLoading = false, userMessage = "No se encontró ID mentor")
-                    }
-                    return@launch
-                }
-
                 val st = _state.value
-
-                if (st.isEditing && st.recompensaId != null) {
-                    updateRecompensa(st)
-                } else {
-                    createRecompensa(st)
+                val recompensa = RecompensaMentor(
+                    recompensaId = st.recompensaId.orEmpty(),
+                    titulo = st.titulo,
+                    descripcion = st.descripcion,
+                    precio = st.precio.toInt(),
+                    nombreImgVector = st.imgVector
+                )
+                when (val result = guardarRecompensa(zonaId(), recompensa)) {
+                    is Resource.Error -> _state.update {
+                        it.copy(isLoading = false, userMessage = result.message)
+                    }
+                    else -> _state.update {
+                        it.copy(
+                            isLoading = false,
+                            userMessage = if (st.isEditing) "Recompensa actualizada" else "Recompensa guardada",
+                            navigateBack = true
+                        )
+                    }
                 }
             } catch (e: Exception) {
                 Timber.e(e, "onSave recompensa falló")
-                _state.update {
-                    it.copy(
-                        isLoading = false,
-                        userMessage = e.message ?: "Error al guardar la recompensa"
-                    )
-                }
+                _state.update { it.copy(isLoading = false, userMessage = "Error al guardar la recompensa") }
             }
         }
     }
 
-    private suspend fun createRecompensa(st: RecompensaUiState) {
-        val recompensa = RecompensaMentor(
-            titulo = st.titulo.trim(),
-            descripcion = st.descripcion.trim(),
-            precio = st.precio.toInt(),
-            nombreImgVector = st.imgVector,
-            isPendingCreate = true
-        )
-
-        createRecompensaMentorLocalUseCase(recompensa)
-        triggerSyncUseCase()
-
-        _state.update {
-            it.copy(
-                isLoading = false,
-                userMessage = "Guardado localmente",
-                navigateBack = true
-            )
-        }
-    }
-
-    private suspend fun updateRecompensa(st: RecompensaUiState) {
-        val recompensaId = st.recompensaId ?: run {
-            _state.update {
-                it.copy(
-                    isLoading = false,
-                    userMessage = "No se encontró la recompensa para actualizar"
-                )
-            }
-            return
-        }
-
-        val existingRecompensa = getRecompensaByIdLocalUseCase(recompensaId)
-        if (existingRecompensa == null) {
-            _state.update {
-                it.copy(
-                    isLoading = false,
-                    userMessage = "No se encontró la recompensa para actualizar"
-                )
-            }
-            return
-        }
-
-        val recompensa = existingRecompensa.copy(
-            titulo = st.titulo.trim(),
-            descripcion = st.descripcion.trim(),
-            precio = st.precio.toInt(),
-            nombreImgVector = st.imgVector,
-            isPendingUpdate = true,
-            isPendingCreate = false
-        )
-
-        updateRecompensaMentorUseCase(recompensa)
-        triggerSyncUseCase()
-
-        _state.update {
-            it.copy(
-                isLoading = false,
-                userMessage = "Recompensa actualizada",
-                navigateBack = true
-            )
-        }
-    }
+    private suspend fun zonaId(): String =
+        getCurrentUserUseCase().first().zoneId?.takeIf { it.isNotBlank() }
+            ?: error("El tutor todavía no tiene una zona")
 
     private fun validarCampos(): Boolean {
         var ok = true

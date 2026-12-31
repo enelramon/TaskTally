@@ -30,8 +30,7 @@ class GemaTiendaScreenUiTest {
         recompensaId = "r1",
         titulo = "Helado artesanal",
         descripcion = "Sabor favorito",
-        precio = 50,
-        transaccionId = null
+        precio = 50
     )
 
     @Test

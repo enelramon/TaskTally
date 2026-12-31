@@ -53,7 +53,7 @@ class LoginScreenUiTest {
         val qrButton = composeTestRule.onNode(hasText("Soy Gema: escanear QR") and hasClickAction())
         qrButton.assertIsEnabled()
         qrButton.performClick()
-        assertEquals(listOf<LoginUiEvent>(LoginUiEvent.ScanQrUnavailable), events)
+        assertEquals(listOf<LoginUiEvent>(LoginUiEvent.ScanQr), events)
     }
 
     @Test
