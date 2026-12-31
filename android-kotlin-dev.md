@@ -37,8 +37,9 @@ idiomático, seguro, probado y consistente con las convenciones del repositorio.
   `presentation/componentes/`; no mezclar Views XML salvo necesidad justificada.
 - **Inyección de dependencias:** Hilt + KSP, incluyendo `hilt-work`
   (`HiltWorkerFactory`) y `hilt-navigation-compose`.
-- **Asincronía:** Coroutines y Flow. Exponer `StateFlow` inmutable desde los
-  ViewModel y efectos de una sola vez con `Channel(Channel.BUFFERED).receiveAsFlow()`.
+- **Asincronía:** Coroutines y Flow. Exponer un único `StateFlow<XxxUiState>`
+  inmutable desde cada ViewModel como fuente única de verdad (no usar `Channel`
+  ni `SharedFlow` para eventos de UI).
 - **Navegación:** actualmente Jetpack Navigation Compose
   (`androidx.navigation:navigation-compose`) con rutas tipadas `@Serializable`
   en `presentation/navigation/Screen.kt`, host en `TaskTallyNavHost.kt` y
@@ -114,28 +115,28 @@ Para nuevos endpoints o refactors de la capa remota, mantener esta cadena limpia
 4. **`UseCase`:** expone `operator fun invoke(...)` delegando al repositorio y
    encapsulando reglas de dominio.
 
-## Patrón MVI por pantalla
+## Patrón MVI por pantalla (Estado Único en `UiState`)
 
-Tomar `presentation/gema/tareas/` y `presentation/gema/tienda/` como referencia:
+Todo el estado visible y las señales de UI (mensajes, errores y eventos de
+navegación) viven en `UiState`, siguiendo la recomendación oficial de Android
+de modelar eventos del ViewModel como actualizaciones de estado y nunca con
+`Channel` ni `SharedFlow`:
 
 - Archivos separados por pantalla: `XxxUiState.kt` (`data class`),
-  `XxxUiEvent.kt` (`sealed interface`), `XxxUiEffect.kt` (`sealed interface`),
-  `XxxViewModel.kt` y `XxxScreen.kt`.
+  `XxxUiEvent.kt` (`sealed interface`), `XxxViewModel.kt` y `XxxScreen.kt`.
 - ViewModel con `@HiltViewModel` y sin `SavedStateHandle`: `MutableStateFlow`
   privado expuesto como `StateFlow` de solo lectura; un único punto de entrada
-  `onEvent(event)` con `when`; eventos efímeros (errores, confirmaciones en
-  snackbar, navegación puntual) emitidos por
-  `Channel<XxxUiEffect>(Channel.BUFFERED).receiveAsFlow()`, nunca persistidos
-  como flags en `UiState`.
+  `onEvent(event)` con `when`. Los mensajes/errores o señales de navegación se
+  exponen en `XxxUiState` (p. ej. `userMessage: String?`, `navigateBack: Boolean`)
+  y se limpian mediante un evento explícito (`UserMessageShown`,
+  `NavigationHandled`) cuando la UI los consume.
 - Composable con estado (`XxxScreen`) que obtiene el ViewModel con
   `hiltViewModel()`, dispara la carga de argumentos de ruta con `LaunchedEffect`
-  si aplica, colecta estado con `collectAsStateWithLifecycle()` y escucha
-  `uiEffect` en `LaunchedEffect`; separado del composable stateless
-  (`XxxContent` / `XxxBody`) que recibe estado y lambdas e incluye `@Preview`
-  envueltos en `TaskTallyTheme` con datos de ejemplo representativos.
-- Las pantallas legacy que todavía mantienen `errorMessage`/`navigateBack` en
-  `UiState` o mezclan estado y UI se migran de forma incremental cuando se
-  toquen; no reescribir pantallas no relacionadas con la tarea actual.
+  si aplica, colecta estado con `collectAsStateWithLifecycle()` y consume
+  mensajes/navegación en `LaunchedEffect(state.userMessage)` llamando a
+  `onEvent(...)`; separado del composable stateless (`XxxContent` / `XxxBody`)
+  que recibe estado y lambdas e incluye `@Preview` envueltos en `TaskTallyTheme`
+  con datos de ejemplo representativos.
 
 ## Reglas de calidad
 
