@@ -78,6 +78,7 @@ class FirebaseMappersTest {
             every { id } returns "gema-1"
             every { getBoolean(GemaFirestoreMapper.Fields.ACTIVO) } returns true
             every { getString(GemaFirestoreMapper.Fields.NOMBRE) } returns "Sofía"
+            every { getString(GemaFirestoreMapper.Fields.DISPOSITIVO_UID) } returns null
             every { getLong(GemaFirestoreMapper.Fields.PUNTOS_DISPONIBLES) } returns 45L
             every { this@mockk.metadata } returns metadata
         }
@@ -87,7 +88,6 @@ class FirebaseMappersTest {
         assertEquals("Sofía", gema?.nombre)
         assertEquals(45, gema?.puntosActuales)
         assertEquals("zona-1", gema?.zonaId)
-        assertFalse(gema?.isPendingCreate == true)
-        assertFalse(gema?.isPendingUpdate == true)
+        assertFalse(gema?.vinculada == true)
     }
 }

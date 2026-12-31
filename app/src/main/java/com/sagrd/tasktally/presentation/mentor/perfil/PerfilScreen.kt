@@ -47,6 +47,24 @@ fun PerfilScreen(
         }
     }
 
+    if (state.confirmarSalida) {
+        AlertDialog(
+            onDismissRequest = { viewModel.onEvent(PerfilUiEvent.DismissLogout) },
+            title = { Text("¿Cerrar sesión?") },
+            text = { Text("Para volver a entrar necesitarás que tu tutor te muestre un QR nuevo.") },
+            confirmButton = {
+                TextButton(onClick = { viewModel.onEvent(PerfilUiEvent.ConfirmLogout) }) {
+                    Text("Cerrar sesión")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.onEvent(PerfilUiEvent.DismissLogout) }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { innerPadding ->

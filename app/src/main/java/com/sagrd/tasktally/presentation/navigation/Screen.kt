@@ -21,9 +21,6 @@ sealed interface Screen : NavKey {
     data object Zona : Screen
 
     @Serializable
-    data object ZoneAccess : Screen
-
-    @Serializable
     data object CreateTarea : Screen
 
     @Serializable
@@ -61,7 +58,6 @@ sealed interface Screen : NavKey {
             MentorPerfil -> true
 
             Login,
-            ZoneAccess,
             CreateTarea,
             is EditTarea,
             ListTareas,
@@ -70,21 +66,12 @@ sealed interface Screen : NavKey {
             ListRecompensas -> false
         }
 
-    fun isAllowedFor(
-        isLoggedIn: Boolean,
-        userRole: String?,
-        hasZoneAccess: Boolean
-    ): Boolean = when (this) {
+    fun isAllowedFor(isLoggedIn: Boolean, userRole: String?): Boolean = when (this) {
         Login -> !isLoggedIn
-
-        ZoneAccess -> isLoggedIn && userRole == "gema" && !hasZoneAccess
-
         Tareas,
         Tienda,
-        Perfil -> isLoggedIn && userRole == "gema" && hasZoneAccess
-
-        Zona -> isLoggedIn && (userRole == "mentor" || (userRole == "gema" && hasZoneAccess))
-
+        Perfil -> isLoggedIn && userRole == "gema"
+        Zona -> isLoggedIn && (userRole == "mentor" || userRole == "gema")
         MentorTareas,
         MentorTienda,
         MentorPerfil,

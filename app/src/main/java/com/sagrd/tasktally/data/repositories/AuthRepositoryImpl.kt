@@ -26,6 +26,18 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.filterNot
+import kotlinx.coroutines.flow.mapNotNull
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.MetadataChanges
+import com.sagrd.tasktally.data.firebase.FirestorePaths
+import com.sagrd.tasktally.data.firebase.mapper.GemaFirestoreMapper
+import com.sagrd.tasktally.data.firebase.observar
+import com.sagrd.tasktally.domain.models.QrInvitationPayload
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 import java.util.concurrent.atomic.AtomicBoolean
@@ -172,48 +184,99 @@ class AuthRepositoryImpl @Inject constructor(
         awaitClose { registration.remove() }
     }
 
-    private fun observeGemaUserData(firebaseUser: FirebaseUser): Flow<UserData> = callbackFlow {
-        val vinculoRef = firestore.collection(COLLECTION_VINCULOS).document(firebaseUser.uid)
-        val registration = vinculoRef.addSnapshotListener { snapshot, error ->
-            if (error != null) {
-                Timber.w(error, "Error escuchando vínculo de Gema %s", firebaseUser.uid)
-                return@addSnapshotListener
+    private fun observeGemaUserData(firebaseUser: FirebaseUser): Flow<UserData> {
+        val uid = firebaseUser.uid
+        val sinVinculo = UserData.EMPTY.copy(userId = uid, role = ROLE_GEMA)
+        return firestore.collection(COLLECTION_VINCULOS).document(uid)
+            .observar(MetadataChanges.INCLUDE)
+            // Mientras el batch de vínculo no esté confirmado, las reglas aún niegan la lectura de la Gema.
+            .filterNot { it.metadata.hasPendingWrites() }
+            .map { it.getString(FIELD_ZONA_ID) to it.getString(FIELD_GEMA_ID) }
+            .distinctUntilChanged()
+            .flatMapLatest { (zonaId, gemaId) ->
+                if (zonaId == null || gemaId == null) {
+                    flowOf(sinVinculo)
+                } else {
+                    observeGemaVinculada(sinVinculo.copy(zoneId = zonaId, gemaId = gemaId), uid)
+                }
             }
-            if (snapshot != null && snapshot.exists()) {
-                val zonaId = snapshot.getString(FIELD_ZONA_ID)
-                val gemaId = snapshot.getString(FIELD_GEMA_ID)
-                trySend(
-                    UserData(
-                        userId = firebaseUser.uid,
-                        username = null,
-                        email = null,
-                        role = ROLE_GEMA,
-                        mentorId = null,
-                        gemaId = gemaId,
-                        zoneId = zonaId,
-                        puntosTotales = null,
-                        puntosDisponibles = null,
-                        puntosGastados = null
+            .catch { Timber.w(it, "Error escuchando vínculo de Gema %s", uid) }
+    }
+
+    private fun observeGemaVinculada(base: UserData, uid: String): Flow<UserData> {
+        val revocada = base.copy(zoneId = null, gemaId = null, vinculoRevocado = true)
+        return firestore.collection(COLLECTION_ZONAS).document(base.zoneId.orEmpty())
+            .collection(SUBCOLLECTION_GEMAS).document(base.gemaId.orEmpty())
+            .observar()
+            .mapNotNull { snapshot ->
+                val autorizada = snapshot.getString(GemaFirestoreMapper.Fields.DISPOSITIVO_UID) == uid &&
+                    snapshot.getBoolean(GemaFirestoreMapper.Fields.ACTIVO) == true
+                when {
+                    autorizada -> base.copy(
+                        username = snapshot.getString(GemaFirestoreMapper.Fields.NOMBRE),
+                        puntosDisponibles = snapshot.getLong(GemaFirestoreMapper.Fields.PUNTOS_DISPONIBLES)?.toInt() ?: 0,
+                        puntosGastados = snapshot.getLong(GemaFirestoreMapper.Fields.PUNTOS_GASTADOS)?.toInt() ?: 0
+                    )
+                    // Un dato de caché puede estar atrasado: solo el servidor revoca.
+                    snapshot.metadata.isFromCache -> null
+                    else -> revocada
+                }
+            }
+            .catch { error ->
+                Timber.w(error, "Error escuchando la Gema vinculada")
+                if (error.esPermisoDenegado()) emit(revocada)
+            }
+    }
+
+    private fun Throwable.esPermisoDenegado() =
+        this is FirebaseFirestoreException && code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+
+    override suspend fun linkGemaWithQr(payload: QrInvitationPayload): Resource<Unit> {
+        return try {
+            withTimeout(LINK_TIMEOUT_MS) {
+                // Siempre un UID nuevo: un vínculo anterior no se puede reescribir.
+                if (auth.currentUser != null) auth.signOut()
+                val uid = auth.signInAnonymously().await().user?.uid
+                    ?: error("Firebase no devolvió un usuario anónimo")
+                val batch = firestore.batch()
+                batch.set(
+                    firestore.collection(COLLECTION_VINCULOS).document(uid),
+                    mapOf(
+                        FIELD_ZONA_ID to payload.zonaId,
+                        FIELD_GEMA_ID to payload.gemaId,
+                        "token" to payload.token,
+                        GemaFirestoreMapper.Fields.CREATED_AT to FieldValue.serverTimestamp()
                     )
                 )
-            } else {
-                trySend(
-                    UserData(
-                        userId = firebaseUser.uid,
-                        username = null,
-                        email = null,
-                        role = ROLE_GEMA,
-                        mentorId = null,
-                        gemaId = null,
-                        zoneId = null,
-                        puntosTotales = null,
-                        puntosDisponibles = null,
-                        puntosGastados = null
+                batch.update(
+                    firestore.collection(COLLECTION_ZONAS).document(payload.zonaId)
+                        .collection(SUBCOLLECTION_GEMAS).document(payload.gemaId),
+                    mapOf(
+                        GemaFirestoreMapper.Fields.DISPOSITIVO_UID to uid,
+                        GemaFirestoreMapper.Fields.UPDATED_AT to FieldValue.serverTimestamp()
                     )
                 )
+                batch.delete(firestore.collection(FirestorePaths.INVITACIONES).document(payload.token))
+                batch.commit().await()
             }
+            Resource.Success(Unit)
+        } catch (e: TimeoutCancellationException) {
+            Timber.w(e, "Tiempo agotado al vincular la Gema")
+            auth.signOut()
+            Resource.Error("Necesitas conexión a internet para vincular este teléfono.")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.w(e, "No se pudo vincular la Gema")
+            auth.signOut()
+            Resource.Error(
+                if (e.esPermisoDenegado()) {
+                    "La invitación venció o ya fue usada. Pide un QR nuevo."
+                } else {
+                    "No se pudo vincular este teléfono. Revisa tu conexión e intenta de nuevo."
+                }
+            )
         }
-        awaitClose { registration.remove() }
     }
 
     /**
@@ -270,6 +333,8 @@ class AuthRepositoryImpl @Inject constructor(
         const val COLLECTION_USUARIOS = "usuarios"
         const val COLLECTION_ZONAS = "zonas"
         const val COLLECTION_VINCULOS = "vinculos"
+        const val SUBCOLLECTION_GEMAS = "gemas"
+        const val LINK_TIMEOUT_MS = 20_000L
         const val FIELD_ZONA_ID = "zonaId"
         const val FIELD_GEMA_ID = "gemaId"
         const val ROLE_MENTOR = "mentor"

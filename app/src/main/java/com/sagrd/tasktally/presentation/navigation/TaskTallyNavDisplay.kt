@@ -22,7 +22,6 @@ import com.sagrd.tasktally.presentation.mentor.recompensas.list.ListRecompensaSc
 import com.sagrd.tasktally.presentation.mentor.tareas.CreateTareaScreen
 import com.sagrd.tasktally.presentation.mentor.tareas.list.ListTareaScreen
 import com.sagrd.tasktally.presentation.zona.ZonaScreen
-import com.sagrd.tasktally.presentation.zona.ZoneAccessScreen
 
 @Composable
 fun TaskTallyNavDisplay(
@@ -33,37 +32,17 @@ fun TaskTallyNavDisplay(
     val isLoggedIn by loginViewModel.isLoggedIn.collectAsStateWithLifecycle()
     val currentUser by loginViewModel.uiState.collectAsStateWithLifecycle()
 
-    val redirectClearingBackStack: (Screen) -> Unit = { destination ->
-        navigator.replaceAll(destination)
-    }
-
-    LaunchedEffect(isLoggedIn, currentUser.currentUser?.role, currentUser.hasZoneAccess) {
+    LaunchedEffect(isLoggedIn, currentUser.currentUser) {
         val user = currentUser.currentUser
         val current = navigator.currentScreen
 
-        if (isLoggedIn && user != null) {
-            val targetDestination = when (user.role) {
-                "mentor" -> Screen.MentorTareas
-                "gema" -> if (currentUser.hasZoneAccess) Screen.Tareas else Screen.ZoneAccess
-                else -> {
-                    loginViewModel.onEvent(LoginUiEvent.Logout)
-                    Screen.Login
-                }
+        if (isLoggedIn && user != null && user.sesionLista) {
+            if (current?.isAllowedFor(isLoggedIn = true, userRole = user.role) != true) {
+                navigator.replaceAll(if (user.role == "mentor") Screen.MentorTareas else Screen.Tareas)
             }
-
-            val isCurrentValid = current?.isAllowedFor(
-                isLoggedIn = true,
-                userRole = user.role,
-                hasZoneAccess = currentUser.hasZoneAccess
-            ) == true
-
-            if (!isCurrentValid) {
-                navigator.replaceAll(targetDestination)
-            }
-        } else if (!isLoggedIn) {
-            if (current != Screen.Login) {
-                navigator.replaceAll(Screen.Login)
-            }
+        } else if (current != Screen.Login) {
+            // Sin sesión, o una Gema anónima que todavía no está vinculada.
+            if (!isLoggedIn || user != null) navigator.replaceAll(Screen.Login)
         }
     }
 
@@ -77,14 +56,8 @@ fun TaskTallyNavDisplay(
         entryProvider = entryProvider {
             entry<Screen.Login> {
                 LoginScreen(
-                    onLoginSuccess = {}
-                )
-            }
-
-            entry<Screen.ZoneAccess> {
-                ZoneAccessScreen(
-                    onZoneAccessGranted = { loginViewModel.onEvent(LoginUiEvent.RefreshZoneAccess) },
-                    onLogout = { loginViewModel.onEvent(LoginUiEvent.Logout) }
+                    onLoginSuccess = {},
+                    viewModel = loginViewModel
                 )
             }
 
@@ -93,32 +66,16 @@ fun TaskTallyNavDisplay(
             }
 
             entry<Screen.Tienda> {
-                NavigationGuard(
-                    isLoggedIn = isLoggedIn,
-                    userRole = currentUser.currentUser?.role,
-                    hasZoneAccess = currentUser.hasZoneAccess,
-                    requiredRole = "gema",
-                    onRedirect = redirectClearingBackStack
-                ) {
-                    GemaTiendaScreen()
-                }
+                GemaTiendaScreen()
             }
 
             entry<Screen.Perfil> {
-                NavigationGuard(
-                    isLoggedIn = isLoggedIn,
-                    userRole = currentUser.currentUser?.role,
-                    hasZoneAccess = currentUser.hasZoneAccess,
-                    requiredRole = "gema",
-                    onRedirect = redirectClearingBackStack
-                ) {
-                    PerfilScreen(
-                        onLogout = { loginViewModel.onEvent(LoginUiEvent.Logout) },
-                        onNavigateToZona = {
-                            navigator.navigate(Screen.Zona)
-                        }
-                    )
-                }
+                PerfilScreen(
+                    onLogout = { loginViewModel.onEvent(LoginUiEvent.Logout) },
+                    onNavigateToZona = {
+                        navigator.navigate(Screen.Zona)
+                    }
+                )
             }
 
             entry<Screen.Zona> {

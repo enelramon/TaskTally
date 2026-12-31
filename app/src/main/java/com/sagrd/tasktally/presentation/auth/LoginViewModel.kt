@@ -7,13 +7,13 @@ import com.sagrd.tasktally.domain.usecases.auth.GetAuthStatusUseCase
 import com.sagrd.tasktally.domain.usecases.auth.GetCurrentUserUseCase
 import com.sagrd.tasktally.domain.usecases.auth.LogoutUseCase
 import com.sagrd.tasktally.domain.usecases.auth.SignInWithGoogleUseCase
-import com.sagrd.tasktally.domain.usecases.gema.CheckGemaZoneAccessUseCase
+import com.sagrd.tasktally.domain.repository.QrScannerClient
+import com.sagrd.tasktally.domain.usecases.auth.LinkGemaWithQrUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -25,7 +25,8 @@ class LoginViewModel @Inject constructor(
     private val logoutUseCase: LogoutUseCase,
     private val getAuthStatusUseCase: GetAuthStatusUseCase,
     private val getCurrentUserUseCase: GetCurrentUserUseCase,
-    private val checkGemaZoneAccessUseCase: CheckGemaZoneAccessUseCase
+    private val linkGemaWithQrUseCase: LinkGemaWithQrUseCase,
+    private val qrScannerClient: QrScannerClient
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(LoginUiState())
@@ -56,16 +57,12 @@ class LoginViewModel @Inject constructor(
 
                         _uiState.update { it.copy(currentUser = userUiState) }
 
-                        if (userUiState.role == "gema" && !userUiState.zoneId.isNullOrBlank()) {
-                            checkZoneAccess(userUiState.zoneId)
-                        } else if (userUiState.role == "mentor") {
-                            _uiState.update { it.copy(hasZoneAccess = true) }
-                        } else {
-                            _uiState.update { it.copy(hasZoneAccess = false) }
+                        if (userData.vinculoRevocado) {
+                            logout("Este teléfono fue desvinculado. Pide un QR nuevo a tu tutor.")
                         }
                     }
                 } else {
-                    _uiState.update { it.copy(currentUser = null, hasZoneAccess = false) }
+                    _uiState.update { it.copy(currentUser = null) }
                 }
             }
         }
@@ -76,12 +73,8 @@ class LoginViewModel @Inject constructor(
             is LoginUiEvent.GoogleIdTokenObtained -> signInWithGoogle(event.idToken)
             is LoginUiEvent.CredentialRequestFailed ->
                 _uiState.update { it.copy(isLoading = false, userMessage = event.message) }
-            LoginUiEvent.ScanQrUnavailable ->
-                _uiState.update {
-                    it.copy(userMessage = "El escáner QR para Gemas estará disponible en el siguiente paso.")
-                }
+            LoginUiEvent.ScanQr -> scanQr()
             LoginUiEvent.Logout -> logout()
-            LoginUiEvent.RefreshZoneAccess -> refreshZoneAccess()
             LoginUiEvent.UserMessageShown ->
                 _uiState.update { it.copy(userMessage = null) }
         }
@@ -124,52 +117,31 @@ class LoginViewModel @Inject constructor(
         }
     }
 
-    private fun logout() {
+    private fun scanQr() {
+        if (_uiState.value.isLoading) return
+        _uiState.update { it.copy(isLoading = true, userMessage = null) }
+        viewModelScope.launch {
+            val mensaje = qrScannerClient.scanQrCode().fold(
+                onSuccess = { texto ->
+                    texto?.let { (linkGemaWithQrUseCase(it) as? Resource.Error)?.message }
+                },
+                onFailure = {
+                    Timber.w(it, "No se pudo abrir el escáner")
+                    "No se pudo abrir el escáner. Verifica Google Play Services."
+                }
+            )
+            _uiState.update { it.copy(isLoading = false, userMessage = mensaje) }
+        }
+    }
+
+    private fun logout(mensaje: String? = null) {
         viewModelScope.launch {
             try {
                 logoutUseCase()
             } catch (e: Exception) {
                 Timber.e(e, "logout falló")
             } finally {
-                _uiState.value = LoginUiState()
-            }
-        }
-    }
-
-    private suspend fun checkZoneAccess(zoneId: String) {
-        when (val result = checkGemaZoneAccessUseCase(zoneId)) {
-            is Resource.Success -> {
-                _uiState.update { it.copy(hasZoneAccess = result.data ?: false) }
-            }
-            is Resource.Error -> {
-                Timber.w("Verificación de zona falló: %s", result.message)
-                _uiState.update {
-                    it.copy(
-                        hasZoneAccess = false,
-                        userMessage = result.message ?: "Error al verificar acceso a la zona"
-                    )
-                }
-            }
-            is Resource.Loading -> Unit
-        }
-    }
-
-    private fun refreshZoneAccess() {
-        viewModelScope.launch {
-            try {
-                val currentUser = _uiState.value.currentUser
-                if (currentUser?.role == "gema") {
-                    val userData = getCurrentUserUseCase().first()
-                    val zoneId = userData.zoneId
-                    if (!zoneId.isNullOrBlank()) {
-                        checkZoneAccess(zoneId)
-                    }
-                }
-            } catch (e: Exception) {
-                Timber.e(e, "refreshZoneAccess falló")
-                _uiState.update {
-                    it.copy(userMessage = "No se pudo actualizar el acceso a la zona")
-                }
+                _uiState.value = LoginUiState(userMessage = mensaje)
             }
         }
     }

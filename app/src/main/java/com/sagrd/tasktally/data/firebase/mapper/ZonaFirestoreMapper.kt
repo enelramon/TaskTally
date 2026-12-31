@@ -41,7 +41,6 @@ object ZonaFirestoreMapper {
         return Zona(
             zonaId = snapshot.id,
             nombre = nombre,
-            joinCode = "",
             mentorId = mentorUid,
             gemas = gemas
         )

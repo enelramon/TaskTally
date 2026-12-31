@@ -50,7 +50,6 @@ class ZonaViewModelTest {
     private val sampleZona = Zona(
         zonaId = "zona-abc",
         nombre = "Familia Pérez",
-        joinCode = "",
         mentorId = "uid-mentor",
         gemas = listOf(Gema(gemaId = "g1", nombre = "Sofía", puntosActuales = 50))
     )
@@ -65,7 +64,11 @@ class ZonaViewModelTest {
         viewModel = ZonaViewModel(
             observeZonaUseCase = observeZonaUseCase,
             updateZoneNameUseCase = updateZoneNameUseCase,
-            getCurrentUserUseCase = getCurrentUserUseCase
+            getCurrentUserUseCase = getCurrentUserUseCase,
+            crearGema = mockk(),
+            crearInvitacionQr = mockk(),
+            desvincularGema = mockk(),
+            desactivarGema = mockk()
         )
     }
 

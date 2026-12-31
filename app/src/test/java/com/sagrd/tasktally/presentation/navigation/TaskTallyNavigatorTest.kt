@@ -81,7 +81,6 @@ class TaskTallyNavigatorTest {
         assertTrue(Screen.Zona.showsBottomBar)
 
         assertFalse(Screen.Login.showsBottomBar)
-        assertFalse(Screen.ZoneAccess.showsBottomBar)
         assertFalse(Screen.CreateTarea.showsBottomBar)
         assertFalse(Screen.EditTarea("42").showsBottomBar)
         assertFalse(Screen.CreateRecompensa.showsBottomBar)
@@ -90,17 +89,14 @@ class TaskTallyNavigatorTest {
 
     @Test
     fun `isAllowedFor valida acceso por sesion, rol y zona`() {
-        assertTrue(Screen.Login.isAllowedFor(isLoggedIn = false, userRole = null, hasZoneAccess = false))
-        assertFalse(Screen.Tareas.isAllowedFor(isLoggedIn = false, userRole = null, hasZoneAccess = false))
+        assertTrue(Screen.Login.isAllowedFor(isLoggedIn = false, userRole = null))
+        assertFalse(Screen.Tareas.isAllowedFor(isLoggedIn = false, userRole = null))
 
-        assertTrue(Screen.ZoneAccess.isAllowedFor(isLoggedIn = true, userRole = "gema", hasZoneAccess = false))
-        assertFalse(Screen.Tareas.isAllowedFor(isLoggedIn = true, userRole = "gema", hasZoneAccess = false))
+        assertTrue(Screen.Tareas.isAllowedFor(isLoggedIn = true, userRole = "gema"))
+        assertFalse(Screen.MentorTareas.isAllowedFor(isLoggedIn = true, userRole = "gema"))
 
-        assertTrue(Screen.Tareas.isAllowedFor(isLoggedIn = true, userRole = "gema", hasZoneAccess = true))
-        assertFalse(Screen.MentorTareas.isAllowedFor(isLoggedIn = true, userRole = "gema", hasZoneAccess = true))
-
-        assertTrue(Screen.EditTarea("1").isAllowedFor(isLoggedIn = true, userRole = "mentor", hasZoneAccess = false))
-        assertTrue(Screen.Zona.isAllowedFor(isLoggedIn = true, userRole = "mentor", hasZoneAccess = false))
-        assertFalse(Screen.Tienda.isAllowedFor(isLoggedIn = true, userRole = "mentor", hasZoneAccess = true))
+        assertTrue(Screen.EditTarea("1").isAllowedFor(isLoggedIn = true, userRole = "mentor"))
+        assertTrue(Screen.Zona.isAllowedFor(isLoggedIn = true, userRole = "mentor"))
+        assertFalse(Screen.Tienda.isAllowedFor(isLoggedIn = true, userRole = "mentor"))
     }
 }

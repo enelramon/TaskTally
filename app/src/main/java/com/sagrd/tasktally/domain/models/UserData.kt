@@ -10,7 +10,9 @@ data class UserData(
     val zoneId: String?,
     val puntosTotales: Int?,
     val puntosDisponibles: Int?,
-    val puntosGastados: Int?
+    val puntosGastados: Int?,
+    /** El teléfono de la Gema dejó de estar autorizado (desvinculado o Gema desactivada). */
+    val vinculoRevocado: Boolean = false
 ) {
     companion object {
         val EMPTY = UserData(

@@ -5,7 +5,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -17,12 +16,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sagrd.tasktally.domain.models.EstadoEjecucion
 import com.sagrd.tasktally.domain.models.TareaGema
 import com.sagrd.tasktally.presentation.componentes.CircularLoadingIndicator
 import com.sagrd.tasktally.presentation.componentes.TareaCard.GemaTareaCard
 import com.sagrd.tasktally.ui.theme.TaskTallyTheme
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 
 /**
  * Composable con estado: obtiene el ViewModel, colecta estado y efectos,
@@ -62,7 +60,6 @@ fun GemaTareasContent(
     onEvent: (GemaTareasUiEvent) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var showDatePicker by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -84,15 +81,6 @@ fun GemaTareasContent(
             },
             actions = {
                 IconButton(
-                    onClick = { showDatePicker = true }
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.DateRange,
-                        contentDescription = "Filtrar por fecha"
-                    )
-                }
-
-                IconButton(
                     onClick = { onEvent(GemaTareasUiEvent.RefreshTareas) }
                 ) {
                     Icon(
@@ -102,47 +90,6 @@ fun GemaTareasContent(
                 }
             }
         )
-
-        if (uiState.selectedDay != null) {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
-                )
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.FilterList,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Fecha: ${uiState.selectedDay}",
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-
-                    TextButton(
-                        onClick = {
-                            onEvent(GemaTareasUiEvent.FilterByDay(null))
-                        }
-                    ) {
-                        Text("Limpiar")
-                    }
-                }
-            }
-        }
 
         Box(
             modifier = Modifier
@@ -174,17 +121,6 @@ fun GemaTareasContent(
         }
     }
 
-    if (showDatePicker) {
-        DatePickerDialog(
-            onDateSelected = { date ->
-                onEvent(GemaTareasUiEvent.FilterByDay(date))
-                showDatePicker = false
-            },
-            onDismiss = {
-                showDatePicker = false
-            }
-        )
-    }
     }
 }
 
@@ -275,7 +211,7 @@ private fun GemaTareasContentPopulatedPreview() {
                         titulo = "Ordenar la habitación",
                         descripcion = "Guardar juguetes y tender la cama",
                         puntos = 50,
-                        estado = "pendiente",
+                        estado = EstadoEjecucion.PENDIENTE,
                         nombreImgVector = "img0_yellow_tree"
                     )
                 )
@@ -283,37 +219,5 @@ private fun GemaTareasContentPopulatedPreview() {
             snackbarHostState = remember { SnackbarHostState() },
             onEvent = {}
         )
-    }
-}
-
-@Composable
-private fun DatePickerDialog(
-    onDateSelected: (String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val datePickerState = rememberDatePickerState()
-
-    DatePickerDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    datePickerState.selectedDateMillis?.let { millis ->
-                        val date = LocalDate.ofEpochDay(millis / (24 * 60 * 60 * 1000L))
-                        val formattedDate = date.format(DateTimeFormatter.ofPattern("yyyy-MM-dd"))
-                        onDateSelected(formattedDate)
-                    }
-                }
-            ) {
-                Text("Aceptar")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancelar")
-            }
-        }
-    ) {
-        DatePicker(state = datePickerState)
     }
 }

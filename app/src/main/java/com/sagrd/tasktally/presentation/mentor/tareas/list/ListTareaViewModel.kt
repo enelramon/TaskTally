@@ -3,47 +3,46 @@ package com.sagrd.tasktally.presentation.mentor.tareas.list
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import com.sagrd.tasktally.domain.common.Resource
 import com.sagrd.tasktally.domain.usecases.auth.GetCurrentUserUseCase
-import com.sagrd.tasktally.domain.usecases.mentor.GetTareasRecompensasMentorRemoteUseCase
-import com.sagrd.tasktally.domain.usecases.mentor.tarea.DeleteTareaMentorUseCase
-import com.sagrd.tasktally.domain.usecases.mentor.tarea.ObserveTareasByMentorIdLocalUseCase
-import com.sagrd.tasktally.domain.usecases.sync.TriggerSyncUseCase
+import com.sagrd.tasktally.domain.usecases.mentor.EliminarTareaUseCase
+import com.sagrd.tasktally.domain.usecases.mentor.ObserveRechazoMentorUseCase
+import com.sagrd.tasktally.domain.usecases.mentor.ObserveTareasUseCase
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import javax.inject.Inject
+import com.sagrd.tasktally.domain.common.Resource
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlin.coroutines.cancellation.CancellationException
 
 @HiltViewModel
 class ListTareaViewModel @Inject constructor(
-    private val observeAllUseCaseRemote: GetTareasRecompensasMentorRemoteUseCase,
-    private val observeTareasByMentorIdLocalUseCase: ObserveTareasByMentorIdLocalUseCase,
-    private val deleteTareaMentorUseCase: DeleteTareaMentorUseCase,
+    private val observarTareas: ObserveTareasUseCase,
+    private val eliminarTarea: EliminarTareaUseCase,
     private val getCurrentUserUseCase: GetCurrentUserUseCase,
-    private val triggerSyncUseCase: TriggerSyncUseCase
+    private val observeRechazo: ObserveRechazoMentorUseCase
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ListTareaUiState())
     val state: StateFlow<ListTareaUiState> = _state.asStateFlow()
 
-    init {
-        loadInitialData()
-    }
+    private var zonaId = ""
+    private var observeJob: Job? = null
 
-    private fun loadInitialData() {
+    init {
+        onEvent(ListTareaUiEvent.Load)
         viewModelScope.launch {
-            try {
-                val userData = getCurrentUserUseCase().first()
-                val username = userData.username ?: "Mentor"
-                _state.update { it.copy(mentorName = username) }
-                onEvent(ListTareaUiEvent.Load)
-            } catch (e: Exception) {
-                Timber.e(e, "loadInitialData falló")
-                _state.update { it.copy(userMessage = "Error al cargar perfil de mentor") }
+            observeRechazo().collect { mensaje ->
+                if (mensaje != null) {
+                    _state.update { it.copy(userMessage = mensaje) }
+                    observeRechazo.atendido()
+                }
             }
         }
     }
@@ -69,49 +68,32 @@ class ListTareaViewModel @Inject constructor(
     }
 
     private fun loadTareas() {
-        viewModelScope.launch {
+        observeJob?.cancel()
+        observeJob = viewModelScope.launch {
             _state.update { it.copy(isLoading = true) }
-
-            try {
-                val userData = getCurrentUserUseCase().first()
-                val mentorId = userData.mentorId?.toIntOrNull()
-
-                if (mentorId == null) {
-                    _state.update {
-                        it.copy(isLoading = false, userMessage = "No se encontró ID mentor")
+            getCurrentUserUseCase()
+                .map { (it.username ?: "Mentor") to it.zoneId.orEmpty() }
+                .distinctUntilChanged()
+                .collectLatest { (nombre, zona) ->
+                    zonaId = zona
+                    _state.update { it.copy(mentorName = nombre) }
+                    if (zona.isBlank()) {
+                        _state.update { it.copy(isLoading = false) }
+                        return@collectLatest
                     }
-                    return@launch
-                }
-
-                when (val syncResult = observeAllUseCaseRemote(mentorId = mentorId)) {
-                    is Resource.Error -> {
-                        Timber.w("Sincronización remota de tareas falló: %s", syncResult.message)
+                    try {
+                        observarTareas(zona).collect { tareas ->
+                            _state.update { it.copy(isLoading = false, tareas = tareas) }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Timber.e(e, "No se pudieron cargar las tareas")
                         _state.update {
-                            it.copy(
-                                userMessage = "No se pudo sincronizar. Mostrando datos locales."
-                            )
+                            it.copy(isLoading = false, userMessage = "No se pudieron cargar las tareas.")
                         }
                     }
-                    is Resource.Success, is Resource.Loading -> Unit
                 }
-
-                observeTareasByMentorIdLocalUseCase(mentorId).collect { tareasMentor ->
-                    _state.update {
-                        it.copy(
-                            isLoading = false,
-                            tareas = tareasMentor
-                        )
-                    }
-                }
-            } catch (e: Exception) {
-                Timber.e(e, "loadTareas falló")
-                _state.update {
-                    it.copy(
-                        isLoading = false,
-                        userMessage = e.message ?: "Error al cargar las tareas locales"
-                    )
-                }
-            }
         }
     }
 
@@ -120,26 +102,13 @@ class ListTareaViewModel @Inject constructor(
 
         viewModelScope.launch {
             _state.update { it.copy(isDeleting = true) }
-
-            try {
-                deleteTareaMentorUseCase(tarea)
-                triggerSyncUseCase()
-                _state.update {
-                    it.copy(
-                        isDeleting = false,
-                        tareaToDelete = null,
-                        userMessage = "Tarea eliminada correctamente"
-                    )
-                }
-            } catch (e: Exception) {
-                Timber.e(e, "confirmDelete tarea falló")
-                _state.update {
-                    it.copy(
-                        isDeleting = false,
-                        tareaToDelete = null,
-                        userMessage = e.message ?: "Error al eliminar la tarea"
-                    )
-                }
+            val result = eliminarTarea(zonaId, tarea.tareaId)
+            _state.update {
+                it.copy(
+                    isDeleting = false,
+                    tareaToDelete = null,
+                    userMessage = if (result is Resource.Error) result.message else "Tarea eliminada correctamente"
+                )
             }
         }
     }

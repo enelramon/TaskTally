@@ -74,6 +74,7 @@ class ZonaRepositoryImplTest {
             every { id } returns "g1"
             every { getBoolean(GemaFirestoreMapper.Fields.ACTIVO) } returns true
             every { getString(GemaFirestoreMapper.Fields.NOMBRE) } returns "Sofía"
+            every { getString(GemaFirestoreMapper.Fields.DISPOSITIVO_UID) } returns null
             every { getLong(GemaFirestoreMapper.Fields.PUNTOS_DISPONIBLES) } returns 90L
             every { this@mockk.metadata } returns metadata
         }
@@ -110,49 +111,6 @@ class ZonaRepositoryImplTest {
 
             cancelAndIgnoreRemainingEvents()
         }
-    }
-
-    @Test
-    fun `getZona retorna Success, Error si no existe y Error si Firestore falla`() = runTest {
-        val metadata = mockk<SnapshotMetadata> { every { hasPendingWrites() } returns false }
-        val zonaSnap = mockk<DocumentSnapshot> {
-            every { exists() } returns true
-            every { id } returns "zona-1"
-            every { getString(ZonaFirestoreMapper.Fields.NOMBRE) } returns "Mi Casa"
-            every { getString(ZonaFirestoreMapper.Fields.MENTOR_UID) } returns "uid-1"
-        }
-        val gemaDoc = mockk<DocumentSnapshot> {
-            every { exists() } returns true
-            every { id } returns "g1"
-            every { getBoolean(GemaFirestoreMapper.Fields.ACTIVO) } returns true
-            every { getString(GemaFirestoreMapper.Fields.NOMBRE) } returns "Mateo"
-            every { getLong(GemaFirestoreMapper.Fields.PUNTOS_DISPONIBLES) } returns 20L
-            every { this@mockk.metadata } returns metadata
-        }
-        val gemasQuerySnap = mockk<QuerySnapshot> {
-            every { documents } returns listOf(gemaDoc)
-        }
-        every { zonaDocRef.get() } returns Tasks.forResult(zonaSnap)
-        every { gemasCollection.get() } returns Tasks.forResult(gemasQuerySnap)
-
-        val ok = repository.getZona("zona-1")
-        assertTrue(ok is Resource.Success)
-        assertEquals("Mi Casa", (ok as Resource.Success).data?.nombre)
-        assertEquals(1, ok.data?.gemas?.size)
-
-        val missingSnap = mockk<DocumentSnapshot> { every { exists() } returns false }
-        every { zonaDocRef.get() } returns Tasks.forResult(missingSnap)
-        val missing = repository.getZona("zona-inexistente")
-        assertTrue(missing is Resource.Error)
-
-        val deniedError = FirebaseFirestoreException(
-            "Denied",
-            FirebaseFirestoreException.Code.PERMISSION_DENIED
-        )
-        every { zonaDocRef.get() } returns Tasks.forException(deniedError)
-        val denied = repository.getZona("zona-ajena")
-        assertTrue(denied is Resource.Error)
-        assertEquals("No tienes permiso para acceder a esta zona.", denied.message)
     }
 
     @Test

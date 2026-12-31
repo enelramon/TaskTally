@@ -3,12 +3,11 @@ package com.sagrd.tasktally.presentation.mentor.tareas
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import com.sagrd.tasktally.domain.common.Resource
 import com.sagrd.tasktally.domain.models.TareaMentor
+import com.sagrd.tasktally.domain.usecases.mentor.GetTareaUseCase
+import com.sagrd.tasktally.domain.usecases.mentor.GuardarTareaUseCase
 import com.sagrd.tasktally.domain.usecases.auth.GetCurrentUserUseCase
-import com.sagrd.tasktally.domain.usecases.mentor.tarea.CreateTareaMentorLocalUseCase
-import com.sagrd.tasktally.domain.usecases.mentor.tarea.GetTareaMentorByIdLocalUseCase
-import com.sagrd.tasktally.domain.usecases.mentor.tarea.UpdateTareaMentorLocalUseCase
-import com.sagrd.tasktally.domain.usecases.sync.TriggerSyncUseCase
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,11 +19,9 @@ import javax.inject.Inject
 
 @HiltViewModel
 class TareaViewModel @Inject constructor(
-    private val createTareaMentorLocalUseCase: CreateTareaMentorLocalUseCase,
-    private val getTareaByIdUseCase: GetTareaMentorByIdLocalUseCase,
-    private val updateTareaMentorUseCase: UpdateTareaMentorLocalUseCase,
-    private val getCurrentUserUseCase: GetCurrentUserUseCase,
-    private val triggerSyncUseCase: TriggerSyncUseCase
+    private val guardarTarea: GuardarTareaUseCase,
+    private val getTarea: GetTareaUseCase,
+    private val getCurrentUserUseCase: GetCurrentUserUseCase
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(TareaUiState())
@@ -61,6 +58,14 @@ class TareaViewModel @Inject constructor(
                 _state.update { it.copy(showImagePicker = false) }
             is TareaUiEvent.OnImageSelected ->
                 _state.update { it.copy(imgVector = event.imageName, showImagePicker = false) }
+            is TareaUiEvent.OnPeriodicidadChange ->
+                _state.update { it.copy(periodicidad = event.value) }
+            is TareaUiEvent.OnDiaToggle -> _state.update {
+                val dias = if (event.dia in it.diasSemana) it.diasSemana - event.dia else it.diasSemana + event.dia
+                it.copy(diasSemana = dias)
+            }
+            is TareaUiEvent.OnAlcanceChange ->
+                _state.update { it.copy(alcance = event.value) }
             TareaUiEvent.Save -> onSave()
             TareaUiEvent.UserMessageShown ->
                 _state.update { it.copy(userMessage = null) }
@@ -74,7 +79,7 @@ class TareaViewModel @Inject constructor(
             _state.update { it.copy(isLoading = true, isEditing = true) }
 
             try {
-                val tarea = getTareaByIdUseCase(id)
+                val tarea = getTarea(zonaId(), id)
 
                 if (tarea != null) {
                     _state.update {
@@ -84,6 +89,9 @@ class TareaViewModel @Inject constructor(
                             descripcion = tarea.descripcion,
                             puntos = tarea.puntos.toString(),
                             imgVector = tarea.nombreImgVector,
+                            periodicidad = tarea.periodicidad,
+                            diasSemana = tarea.diasSemana.toSet(),
+                            alcance = tarea.alcance,
                             isLoading = false
                         )
                     }
@@ -109,96 +117,40 @@ class TareaViewModel @Inject constructor(
 
         viewModelScope.launch {
             _state.update { it.copy(isLoading = true, userMessage = null) }
-
             try {
-                val userData = getCurrentUserUseCase().first()
-                val mentorId = userData.mentorId
-
-                if (mentorId == null) {
-                    _state.update {
-                        it.copy(isLoading = false, userMessage = "No se encontró ID mentor")
-                    }
-                    return@launch
-                }
-
                 val st = _state.value
-
-                if (st.isEditing && st.tareaId != null) {
-                    updateTarea(st)
-                } else {
-                    createTarea(st)
+                val tarea = TareaMentor(
+                    tareaId = st.tareaId.orEmpty(),
+                    titulo = st.titulo,
+                    descripcion = st.descripcion,
+                    puntos = st.puntos.toInt(),
+                    alcance = st.alcance,
+                    periodicidad = st.periodicidad,
+                    diasSemana = st.diasSemana.toList(),
+                    nombreImgVector = st.imgVector
+                )
+                when (val result = guardarTarea(zonaId(), tarea)) {
+                    is Resource.Error -> _state.update {
+                        it.copy(isLoading = false, userMessage = result.message)
+                    }
+                    else -> _state.update {
+                        it.copy(
+                            isLoading = false,
+                            userMessage = if (st.isEditing) "Tarea actualizada" else "Tarea guardada",
+                            navigateBack = true
+                        )
+                    }
                 }
             } catch (e: Exception) {
                 Timber.e(e, "onSave tarea falló")
-                _state.update {
-                    it.copy(
-                        isLoading = false,
-                        userMessage = e.message ?: "Error al guardar la tarea"
-                    )
-                }
+                _state.update { it.copy(isLoading = false, userMessage = "Error al guardar la tarea") }
             }
         }
     }
 
-    private suspend fun createTarea(st: TareaUiState) {
-        val tarea = TareaMentor(
-            titulo = st.titulo.trim(),
-            descripcion = st.descripcion.trim(),
-            puntos = st.puntos.toInt(),
-            nombreImgVector = st.imgVector,
-            isPendingCreate = true,
-            repetir = 1,
-            dias = "Lun"
-        )
-
-        createTareaMentorLocalUseCase(tarea)
-        triggerSyncUseCase()
-
-        _state.update {
-            it.copy(
-                isLoading = false,
-                userMessage = "Guardado localmente",
-                navigateBack = true
-            )
-        }
-    }
-
-    private suspend fun updateTarea(st: TareaUiState) {
-        val tareaId = st.tareaId ?: run {
-            _state.update {
-                it.copy(isLoading = false, userMessage = "No se encontró la tarea para actualizar")
-            }
-            return
-        }
-
-        val existingTarea = getTareaByIdUseCase(tareaId)
-        if (existingTarea == null) {
-            _state.update {
-                it.copy(isLoading = false, userMessage = "No se encontró la tarea para actualizar")
-            }
-            return
-        }
-
-        val tarea = existingTarea.copy(
-            titulo = st.titulo.trim(),
-            descripcion = st.descripcion.trim(),
-            puntos = st.puntos.toInt(),
-            nombreImgVector = st.imgVector,
-            isPendingUpdate = true,
-            isPendingCreate = false
-        )
-
-        updateTareaMentorUseCase(tarea)
-        triggerSyncUseCase()
-
-        _state.update {
-            it.copy(
-                isLoading = false,
-                userMessage = "Tarea actualizada",
-                navigateBack = true
-            )
-        }
-    }
+    private suspend fun zonaId(): String =
+        getCurrentUserUseCase().first().zoneId?.takeIf { it.isNotBlank() }
+            ?: error("El tutor todavía no tiene una zona")
 
     private fun validarCampos(): Boolean {
         var ok = true

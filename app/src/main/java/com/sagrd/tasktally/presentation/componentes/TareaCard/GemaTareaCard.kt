@@ -21,6 +21,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sagrd.tasktally.R
+import com.sagrd.tasktally.domain.models.AlcanceTarea
+import com.sagrd.tasktally.domain.models.EstadoEjecucion
 import com.sagrd.tasktally.domain.models.TareaGema
 import com.sagrd.tasktally.ui.theme.TaskTallyTheme
 
@@ -36,11 +38,10 @@ fun GemaTareaCard(
         getDrawableResourceIdSafe(tarea.nombreImgVector)
     }
 
-    val backgroundColor = when (tarea.estado.lowercase()) {
-        "pendiente" -> MaterialTheme.colorScheme.primary
-        "iniciada" -> MaterialTheme.colorScheme.secondary
-        "completada" -> MaterialTheme.colorScheme.tertiary
-        else -> MaterialTheme.colorScheme.primary
+    val backgroundColor = when (tarea.estado) {
+        EstadoEjecucion.PENDIENTE -> MaterialTheme.colorScheme.primary
+        EstadoEjecucion.EN_PROGRESO -> MaterialTheme.colorScheme.secondary
+        EstadoEjecucion.COMPLETADA -> MaterialTheme.colorScheme.tertiary
     }
 
     Box(
@@ -80,7 +81,7 @@ fun GemaTareaCard(
                     shape = RoundedCornerShape(6.dp)
                 ) {
                     Text(
-                        text = tarea.estado.uppercase(),
+                        text = tarea.estado.etiqueta(),
                         color = Color.White,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
@@ -100,17 +101,19 @@ fun GemaTareaCard(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                     )
                 }
-                Surface(
-                    color = Color.Black.copy(alpha = 0.3f),
-                    shape = RoundedCornerShape(6.dp)
-                ) {
-                    Text(
-                        text = " ✨ ${tarea.gemaCompletoNombre}",
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
+                if (tarea.alcance == AlcanceTarea.COMPARTIDA) {
+                    Surface(
+                        color = Color.Black.copy(alpha = 0.3f),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            text = tarea.tomadaPor?.let { " ✨ $it" } ?: "Compartida",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
                 }
             }
 
@@ -137,8 +140,11 @@ fun GemaTareaCard(
 
             Spacer(modifier = Modifier.weight(1f))
 
-            when (tarea.estado.lowercase()) {
-                "pendiente" -> {
+            // Una tarea compartida tomada por otra Gema no ofrece acciones.
+            when (tarea.estado.takeIf { tarea.tomadaPor == null }) {
+                null -> Unit
+
+                EstadoEjecucion.PENDIENTE -> {
                     Button(
                         onClick = { onIniciarClick(tarea.tareaId) },
                         enabled = !isProcessing,
@@ -164,7 +170,7 @@ fun GemaTareaCard(
                         )
                     }
                 }
-                "iniciada" -> {
+                EstadoEjecucion.EN_PROGRESO -> {
                     Button(
                         onClick = { onCompletarClick(tarea.tareaId) },
                         enabled = !isProcessing,
@@ -190,7 +196,7 @@ fun GemaTareaCard(
                         )
                     }
                 }
-                "completada" -> {
+                EstadoEjecucion.COMPLETADA -> {
                     Surface(
                         color = Color.White.copy(alpha = 0.3f),
                         shape = RoundedCornerShape(10.dp)
@@ -218,6 +224,12 @@ fun GemaTareaCard(
             }
         }
     }
+}
+
+private fun EstadoEjecucion.etiqueta() = when (this) {
+    EstadoEjecucion.PENDIENTE -> "PENDIENTE"
+    EstadoEjecucion.EN_PROGRESO -> "INICIADA"
+    EstadoEjecucion.COMPLETADA -> "COMPLETADA"
 }
 
 private fun getDrawableResourceIdSafe(imageName: String?): Int? {
@@ -282,7 +294,7 @@ fun GemaTareaCardPreview() {
                 tarea = TareaGema(
                     tareaId = "1",
                     titulo = "Arreglar la habitación",
-                    estado = "pendiente",
+                    estado = EstadoEjecucion.PENDIENTE,
                     puntos = 60,
                     descripcion = "Organizar y limpiar toda la habitación",
                     nombreImgVector = "img0_yellow_tree"
@@ -294,7 +306,7 @@ fun GemaTareaCardPreview() {
                 tarea = TareaGema(
                     tareaId = "2",
                     titulo = "Hacer la tarea de matemáticas",
-                    estado = "iniciada",
+                    estado = EstadoEjecucion.EN_PROGRESO,
                     puntos = 45,
                     descripcion = "Completar ejercicios del capítulo 5",
                     nombreImgVector = "img25_notebook"
@@ -306,7 +318,7 @@ fun GemaTareaCardPreview() {
                 tarea = TareaGema(
                     tareaId = "3",
                     titulo = "Lavar los platos",
-                    estado = "completada",
+                    estado = EstadoEjecucion.COMPLETADA,
                     puntos = 30,
                     descripcion = "Lavar todos los platos del desayuno",
                     nombreImgVector = "img16_dishes"

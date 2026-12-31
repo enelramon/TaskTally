@@ -4,15 +4,20 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import com.sagrd.tasktally.domain.common.Resource
+import com.sagrd.tasktally.domain.models.TareaGema
 import com.sagrd.tasktally.domain.usecases.auth.GetCurrentUserUseCase
-import com.sagrd.tasktally.domain.usecases.gema.GetTareasRemoteUseCase
-import com.sagrd.tasktally.domain.usecases.gema.tareas.CompletarTareaUseCase
-import com.sagrd.tasktally.domain.usecases.gema.tareas.GetTareasGemaUseCase
-import com.sagrd.tasktally.domain.usecases.gema.tareas.IniciarTareaUseCase
-import com.sagrd.tasktally.domain.usecases.sync.TriggerSyncUseCase
+import com.sagrd.tasktally.domain.usecases.gema.CompletarTareaUseCase
+import com.sagrd.tasktally.domain.usecases.gema.IniciarTareaUseCase
+import com.sagrd.tasktally.domain.usecases.gema.ObserveRechazoGemaUseCase
+import com.sagrd.tasktally.domain.usecases.gema.ObserveTareasDelDiaUseCase
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -20,34 +25,27 @@ import javax.inject.Inject
 
 @HiltViewModel
 class GemaTareasViewModel @Inject constructor(
-    private val getTareasUseCase: GetTareasGemaUseCase,
-    private val iniciarTareaUseCase: IniciarTareaUseCase,
-    private val completarTareaUseCase: CompletarTareaUseCase,
     private val getCurrentUserUseCase: GetCurrentUserUseCase,
-    private val triggerSyncUseCase: TriggerSyncUseCase,
-    private val getTareasRemoteUseCase: GetTareasRemoteUseCase
+    private val observeTareasDelDia: ObserveTareasDelDiaUseCase,
+    private val iniciarTarea: IniciarTareaUseCase,
+    private val completarTarea: CompletarTareaUseCase,
+    private val observeRechazo: ObserveRechazoGemaUseCase
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(GemaTareasUiState())
     val uiState: StateFlow<GemaTareasUiState> = _uiState.asStateFlow()
 
-    init {
-        loadCurrentUser()
-    }
+    private var zonaId = ""
+    private var gemaId = ""
+    private var observeJob: Job? = null
 
-    private fun loadCurrentUser() {
+    init {
+        observar()
         viewModelScope.launch {
-            getCurrentUserUseCase().collect { userData ->
-                val gemaId = userData.gemaId?.toIntOrNull()
-                if (gemaId != null && gemaId != _uiState.value.gemaId) {
-                    _uiState.update { it.copy(gemaId = gemaId) }
-                    loadTareasFromRemote()
-                } else if (gemaId == null) {
-                    _uiState.update {
-                        it.copy(
-                            userMessage = "Usuario no tiene asignado un ID de gema. Contacte al administrador."
-                        )
-                    }
+            observeRechazo().collect { mensaje ->
+                if (mensaje != null) {
+                    _uiState.update { it.copy(userMessage = mensaje) }
+                    observeRechazo.atendido()
                 }
             }
         }
@@ -55,107 +53,48 @@ class GemaTareasViewModel @Inject constructor(
 
     fun onEvent(event: GemaTareasUiEvent) {
         when (event) {
-            GemaTareasUiEvent.LoadTareas -> loadTareas()
-            is GemaTareasUiEvent.IniciarTarea -> iniciarTarea(event.tareaId)
-            is GemaTareasUiEvent.CompletarTarea -> completarTarea(event.tareaId)
-            is GemaTareasUiEvent.FilterByDay -> filterByDay(event.dia)
-            GemaTareasUiEvent.RefreshTareas -> refreshTareas()
-            GemaTareasUiEvent.UserMessageShown ->
-                _uiState.update { it.copy(userMessage = null) }
+            is GemaTareasUiEvent.IniciarTarea ->
+                actuar(event.tareaId) { iniciarTarea(zonaId, gemaId, it) }
+            is GemaTareasUiEvent.CompletarTarea ->
+                actuar(event.tareaId) { completarTarea(zonaId, gemaId, it) }
+            // Volver a suscribirse recalcula el periodo si cambió el día.
+            GemaTareasUiEvent.RefreshTareas -> observar()
+            GemaTareasUiEvent.UserMessageShown -> _uiState.update { it.copy(userMessage = null) }
         }
     }
 
-    private fun loadTareas() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
-            try {
-                val tareas = getTareasUseCase(
-                    gemaId = _uiState.value.gemaId,
-                    dia = _uiState.value.selectedDay
-                )
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        tareas = tareas
-                    )
-                }
-            } catch (e: Exception) {
-                Timber.e(e, "loadTareas falló")
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        userMessage = e.message ?: "Error desconocido"
-                    )
-                }
-            }
-        }
-    }
-
-    private fun loadTareasFromRemote() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
-            try {
-                when (val result = getTareasRemoteUseCase(_uiState.value.gemaId)) {
-                    is Resource.Success -> loadTareas()
-                    is Resource.Error -> {
-                        Timber.w("Sincronización remota falló: %s", result.message)
-                        _uiState.update {
-                            it.copy(
-                                userMessage = "No se pudo sincronizar con el servidor. Mostrando datos locales."
-                            )
+    private fun observar() {
+        observeJob?.cancel()
+        observeJob = viewModelScope.launch {
+            getCurrentUserUseCase()
+                .map { it.zoneId.orEmpty() to it.gemaId.orEmpty() }
+                .distinctUntilChanged()
+                .collectLatest { (zona, gema) ->
+                    zonaId = zona
+                    gemaId = gema
+                    if (zona.isBlank() || gema.isBlank()) return@collectLatest
+                    try {
+                        observeTareasDelDia(zona, gema).collect { tareas ->
+                            _uiState.update { it.copy(isLoading = false, tareas = tareas) }
                         }
-                        loadTareas()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Timber.e(e, "No se pudieron cargar las tareas")
+                        _uiState.update {
+                            it.copy(isLoading = false, userMessage = "No se pudieron cargar las tareas.")
+                        }
                     }
-                    is Resource.Loading -> Unit
                 }
-            } catch (e: Exception) {
-                Timber.e(e, "loadTareasFromRemote falló")
-                _uiState.update {
-                    it.copy(userMessage = "Error al sincronizar. Mostrando datos locales.")
-                }
-                loadTareas()
-            }
         }
     }
 
-    private fun iniciarTarea(tareaId: String) {
+    private fun actuar(tareaId: String, accion: suspend (TareaGema) -> Resource<Unit>) {
+        val tarea = _uiState.value.tareas.firstOrNull { it.tareaId == tareaId } ?: return
         viewModelScope.launch {
             _uiState.update { it.copy(processingTaskId = tareaId) }
-            try {
-                iniciarTareaUseCase(tareaId, _uiState.value.gemaId)
-                triggerSyncUseCase()
-                loadTareas()
-            } catch (e: Exception) {
-                Timber.e(e, "iniciarTarea falló")
-                _uiState.update { it.copy(userMessage = "Error al iniciar tarea") }
-            } finally {
-                _uiState.update { it.copy(processingTaskId = null) }
-            }
+            val error = (accion(tarea) as? Resource.Error)?.message
+            _uiState.update { it.copy(processingTaskId = null, userMessage = error ?: it.userMessage) }
         }
-    }
-
-    private fun completarTarea(tareaId: String) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(processingTaskId = tareaId) }
-            try {
-                completarTareaUseCase(tareaId, _uiState.value.gemaId)
-                triggerSyncUseCase()
-                loadTareas()
-            } catch (e: Exception) {
-                Timber.e(e, "completarTarea falló")
-                _uiState.update { it.copy(userMessage = "Error al completar tarea") }
-            } finally {
-                _uiState.update { it.copy(processingTaskId = null) }
-            }
-        }
-    }
-
-    private fun filterByDay(dia: String?) {
-        _uiState.update { it.copy(selectedDay = dia) }
-        loadTareas()
-    }
-
-    private fun refreshTareas() {
-        loadTareas()
     }
 }

@@ -6,7 +6,6 @@ import com.sagrd.tasktally.data.firebase.mapper.GemaFirestoreMapper
 import com.sagrd.tasktally.data.firebase.mapper.ZonaFirestoreMapper
 import com.sagrd.tasktally.domain.common.Resource
 import com.sagrd.tasktally.domain.models.Gema
-import com.sagrd.tasktally.domain.models.JoinZoneResult
 import com.sagrd.tasktally.domain.models.Zona
 import com.sagrd.tasktally.domain.repository.ZonaRepository
 import kotlinx.coroutines.channels.awaitClose
@@ -15,6 +14,15 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.FieldValue
+import com.sagrd.tasktally.data.firebase.FirestorePaths
+import com.sagrd.tasktally.domain.models.QrInvitationPayload
+import java.security.SecureRandom
+import java.util.Base64
+import java.util.Date
 import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -69,36 +77,6 @@ class ZonaRepositoryImpl @Inject constructor(
         awaitClose { registration.remove() }
     }
 
-    override suspend fun getZona(zonaId: String): Resource<Zona> {
-        if (zonaId.isBlank()) {
-            return Resource.Error("Identificador de zona inválido.")
-        }
-        return try {
-            val zonaRef = firestore.collection(COLLECTION_ZONAS).document(zonaId)
-            val zonaSnap = zonaRef.get().await()
-            if (!zonaSnap.exists()) {
-                return Resource.Error("No se encontró la zona.")
-            }
-            val gemasSnap = zonaRef.collection(SUBCOLLECTION_GEMAS).get().await()
-            val gemas = gemasSnap.documents.mapNotNull { GemaFirestoreMapper.fromSnapshot(it, zonaId) }
-            val zona = ZonaFirestoreMapper.fromSnapshot(zonaSnap, gemas)
-                ?: return Resource.Error("Datos de zona incompletos.")
-            Resource.Success(zona)
-        } catch (e: FirebaseFirestoreException) {
-            Timber.w(e, "Error obteniendo zona %s", zonaId)
-            Resource.Error(
-                when (e.code) {
-                    FirebaseFirestoreException.Code.PERMISSION_DENIED -> "No tienes permiso para acceder a esta zona."
-                    FirebaseFirestoreException.Code.UNAVAILABLE -> "Sin conexión con Firestore."
-                    else -> "No se pudo cargar la zona: ${e.localizedMessage ?: "intenta de nuevo"}"
-                }
-            )
-        } catch (e: Exception) {
-            Timber.e(e, "Error inesperado obteniendo zona %s", zonaId)
-            Resource.Error("Error inesperado al cargar la zona.")
-        }
-    }
-
     override suspend fun updateZoneName(zonaId: String, newName: String): Resource<Unit> {
         if (zonaId.isBlank()) {
             return Resource.Error("Identificador de zona inválido.")
@@ -119,15 +97,75 @@ class ZonaRepositoryImpl @Inject constructor(
         return Resource.Success(Unit)
     }
 
-    override suspend fun joinZone(gemaId: Int, zoneCode: String): Resource<JoinZoneResult> =
-        Resource.Error(QR_MIGRATION_MESSAGE)
+    override suspend fun createGema(zonaId: String, nombre: String): Resource<Unit> {
+        if (zonaId.isBlank()) return Resource.Error("Identificador de zona inválido.")
+        gemas(zonaId).document()
+            .set(GemaFirestoreMapper.toCreateMap(nombre))
+            .addOnFailureListener { Timber.w(it, "No se pudo crear la Gema") }
+        return Resource.Success(Unit)
+    }
 
-    override suspend fun leaveZone(gemaId: Int): Resource<Unit> =
-        Resource.Error(QR_MIGRATION_MESSAGE)
+    override suspend fun createInvitacionQr(zonaId: String, gemaId: String): Resource<QrInvitationPayload> {
+        val token = nuevoToken()
+        val expira = Timestamp(Date(System.currentTimeMillis() + VIGENCIA_INVITACION_MS))
+        return try {
+            withTimeout(TIMEOUT_SERVIDOR_MS) {
+                firestore.collection(FirestorePaths.INVITACIONES).document(token)
+                    .set(
+                        mapOf(
+                            "zonaId" to zonaId,
+                            "gemaId" to gemaId,
+                            "expiraEn" to expira,
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    .await()
+            }
+            Resource.Success(QrInvitationPayload(zonaId, gemaId, token))
+        } catch (e: TimeoutCancellationException) {
+            Timber.w(e, "Sin respuesta al crear la invitación")
+            Resource.Error("Necesitas conexión a internet para generar el QR.")
+        } catch (e: FirebaseFirestoreException) {
+            Timber.w(e, "No se pudo crear la invitación")
+            Resource.Error("No se pudo generar el QR. Intenta de nuevo.")
+        }
+    }
+
+    override suspend fun desvincularGema(zonaId: String, gemaId: String): Resource<Unit> =
+        actualizarGema(zonaId, gemaId, mapOf(GemaFirestoreMapper.Fields.DISPOSITIVO_UID to null))
+
+    override suspend fun desactivarGema(zonaId: String, gemaId: String): Resource<Unit> =
+        actualizarGema(
+            zonaId,
+            gemaId,
+            mapOf(
+                GemaFirestoreMapper.Fields.ACTIVO to false,
+                GemaFirestoreMapper.Fields.DISPOSITIVO_UID to null
+            )
+        )
+
+    private fun actualizarGema(zonaId: String, gemaId: String, cambios: Map<String, Any?>): Resource<Unit> {
+        if (zonaId.isBlank() || gemaId.isBlank()) return Resource.Error("Identificador inválido.")
+        gemas(zonaId).document(gemaId)
+            .update(cambios + (GemaFirestoreMapper.Fields.UPDATED_AT to FieldValue.serverTimestamp()))
+            .addOnFailureListener { Timber.w(it, "No se pudo actualizar la Gema %s", gemaId) }
+        return Resource.Success(Unit)
+    }
+
+    private fun gemas(zonaId: String) =
+        firestore.collection(COLLECTION_ZONAS).document(zonaId).collection(SUBCOLLECTION_GEMAS)
+
+    private fun nuevoToken(): String {
+        val bytes = ByteArray(TOKEN_BYTES).also(SecureRandom()::nextBytes)
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+    }
 
     private companion object {
         const val COLLECTION_ZONAS = "zonas"
         const val SUBCOLLECTION_GEMAS = "gemas"
-        const val QR_MIGRATION_MESSAGE = "La vinculación de Gemas se realiza mediante código QR."
+        const val TOKEN_BYTES = 16
+        const val TIMEOUT_SERVIDOR_MS = 15_000L
+        // Un minuto menos que el máximo de las reglas, por si el reloj del teléfono va adelantado.
+        const val VIGENCIA_INVITACION_MS = 14 * 60 * 1000L
     }
 }

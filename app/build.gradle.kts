@@ -186,6 +186,8 @@ dependencies {
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play.services.auth)
     implementation(libs.googleid)
+    implementation(libs.play.services.code.scanner)
+    implementation(libs.zxing.core)
 
     // Unit testing
     testImplementation(libs.junit)

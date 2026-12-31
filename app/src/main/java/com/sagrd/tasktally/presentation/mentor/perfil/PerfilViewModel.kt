@@ -31,7 +31,13 @@ class PerfilViewModel @Inject constructor(
             PerfilUiEvent.OnNavigateToZona ->
                 _state.update { it.copy(navigateToZona = true) }
             PerfilUiEvent.OnLogout ->
-                _state.update { it.copy(shouldLogout = true) }
+                _state.update {
+                    if (it.isGema) it.copy(confirmarSalida = true) else it.copy(shouldLogout = true)
+                }
+            PerfilUiEvent.ConfirmLogout ->
+                _state.update { it.copy(confirmarSalida = false, shouldLogout = true) }
+            PerfilUiEvent.DismissLogout ->
+                _state.update { it.copy(confirmarSalida = false) }
             PerfilUiEvent.UserMessageShown ->
                 _state.update { it.copy(userMessage = null) }
             PerfilUiEvent.NavigationHandled ->
@@ -48,7 +54,8 @@ class PerfilViewModel @Inject constructor(
                     it.copy(
                         isLoading = false,
                         userName = userData.username ?: "Usuario",
-                        totalPoints = userData.puntosDisponibles ?: 0
+                        totalPoints = userData.puntosDisponibles ?: 0,
+                        isGema = userData.role == "gema"
                     )
                 }
             } catch (e: Exception) {
