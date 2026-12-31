@@ -2,13 +2,13 @@ package com.sagrd.tasktally.presentation.auth
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import dagger.hilt.android.lifecycle.HiltViewModel
 import com.sagrd.tasktally.domain.common.Resource
 import com.sagrd.tasktally.domain.usecases.auth.GetAuthStatusUseCase
 import com.sagrd.tasktally.domain.usecases.auth.GetCurrentUserUseCase
-import com.sagrd.tasktally.domain.usecases.auth.LoginUseCase
 import com.sagrd.tasktally.domain.usecases.auth.LogoutUseCase
+import com.sagrd.tasktally.domain.usecases.auth.SignInWithGoogleUseCase
 import com.sagrd.tasktally.domain.usecases.gema.CheckGemaZoneAccessUseCase
+import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,7 +21,7 @@ import javax.inject.Inject
 
 @HiltViewModel
 class LoginViewModel @Inject constructor(
-    private val loginUseCase: LoginUseCase,
+    private val signInWithGoogleUseCase: SignInWithGoogleUseCase,
     private val logoutUseCase: LogoutUseCase,
     private val getAuthStatusUseCase: GetAuthStatusUseCase,
     private val getCurrentUserUseCase: GetCurrentUserUseCase,
@@ -50,20 +50,22 @@ class LoginViewModel @Inject constructor(
                             email = userData.email ?: "",
                             role = userData.role ?: "",
                             mentorId = userData.mentorId,
-                            gemaId = userData.gemaId
+                            gemaId = userData.gemaId,
+                            zoneId = userData.zoneId
                         )
 
                         _uiState.update { it.copy(currentUser = userUiState) }
 
-                        if (userUiState.role == "gema" && userUiState.gemaId != null) {
-                            checkZoneAccess(
-                                userUiState.gemaId.toIntOrNull() ?: 0,
-                                userData.zoneId?.toIntOrNull() ?: 0
-                            )
-                        } else {
+                        if (userUiState.role == "gema" && !userUiState.zoneId.isNullOrBlank()) {
+                            checkZoneAccess(userUiState.zoneId)
+                        } else if (userUiState.role == "mentor") {
                             _uiState.update { it.copy(hasZoneAccess = true) }
+                        } else {
+                            _uiState.update { it.copy(hasZoneAccess = false) }
                         }
                     }
+                } else {
+                    _uiState.update { it.copy(currentUser = null, hasZoneAccess = false) }
                 }
             }
         }
@@ -71,11 +73,13 @@ class LoginViewModel @Inject constructor(
 
     fun onEvent(event: LoginUiEvent) {
         when (event) {
-            is LoginUiEvent.OnUsernameChange ->
-                _uiState.update { it.copy(username = event.value) }
-            is LoginUiEvent.OnPasswordChange ->
-                _uiState.update { it.copy(password = event.value) }
-            LoginUiEvent.SubmitLogin -> submitLogin()
+            is LoginUiEvent.GoogleIdTokenObtained -> signInWithGoogle(event.idToken)
+            is LoginUiEvent.CredentialRequestFailed ->
+                _uiState.update { it.copy(isLoading = false, userMessage = event.message) }
+            LoginUiEvent.ScanQrUnavailable ->
+                _uiState.update {
+                    it.copy(userMessage = "El escáner QR para Gemas estará disponible en el siguiente paso.")
+                }
             LoginUiEvent.Logout -> logout()
             LoginUiEvent.RefreshZoneAccess -> refreshZoneAccess()
             LoginUiEvent.UserMessageShown ->
@@ -83,7 +87,7 @@ class LoginViewModel @Inject constructor(
         }
     }
 
-    private fun submitLogin() {
+    private fun signInWithGoogle(idToken: String) {
         val currentState = _uiState.value
         if (currentState.isLoading) return
 
@@ -91,16 +95,16 @@ class LoginViewModel @Inject constructor(
 
         viewModelScope.launch {
             try {
-                when (val result = loginUseCase(currentState.username, currentState.password)) {
+                when (val result = signInWithGoogleUseCase(idToken)) {
                     is Resource.Success -> {
                         _uiState.update { it.copy(isLoading = false) }
                     }
                     is Resource.Error -> {
-                        Timber.w("Inicio de sesión rechazado: %s", result.message)
+                        Timber.w("Inicio de sesión con Google rechazado: %s", result.message)
                         _uiState.update {
                             it.copy(
                                 isLoading = false,
-                                userMessage = result.message ?: "No se pudo iniciar sesión"
+                                userMessage = result.message ?: "No se pudo iniciar sesión con Google."
                             )
                         }
                     }
@@ -109,11 +113,11 @@ class LoginViewModel @Inject constructor(
                     }
                 }
             } catch (e: Exception) {
-                Timber.e(e, "submitLogin falló")
+                Timber.e(e, "signInWithGoogle falló")
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        userMessage = "Error inesperado al iniciar sesión"
+                        userMessage = "Error inesperado al iniciar sesión."
                     )
                 }
             }
@@ -132,8 +136,8 @@ class LoginViewModel @Inject constructor(
         }
     }
 
-    private suspend fun checkZoneAccess(gemaId: Int, zoneId: Int) {
-        when (val result = checkGemaZoneAccessUseCase(gemaId, zoneId)) {
+    private suspend fun checkZoneAccess(zoneId: String) {
+        when (val result = checkGemaZoneAccessUseCase(zoneId)) {
             is Resource.Success -> {
                 _uiState.update { it.copy(hasZoneAccess = result.data ?: false) }
             }
@@ -154,11 +158,11 @@ class LoginViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val currentUser = _uiState.value.currentUser
-                if (currentUser?.role == "gema" && currentUser.gemaId != null) {
+                if (currentUser?.role == "gema") {
                     val userData = getCurrentUserUseCase().first()
-                    val zoneId = userData.zoneId?.toIntOrNull()
-                    if (zoneId != null && zoneId > 0) {
-                        checkZoneAccess(currentUser.gemaId.toIntOrNull() ?: 0, zoneId)
+                    val zoneId = userData.zoneId
+                    if (!zoneId.isNullOrBlank()) {
+                        checkZoneAccess(zoneId)
                     }
                 }
             } catch (e: Exception) {

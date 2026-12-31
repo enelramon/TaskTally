@@ -14,7 +14,6 @@ import androidx.navigation3.ui.NavDisplay
 import com.sagrd.tasktally.presentation.auth.LoginScreen
 import com.sagrd.tasktally.presentation.auth.LoginUiEvent
 import com.sagrd.tasktally.presentation.auth.LoginViewModel
-import com.sagrd.tasktally.presentation.auth.RegisterScreen
 import com.sagrd.tasktally.presentation.gema.tareas.GemaTareasScreen
 import com.sagrd.tasktally.presentation.gema.tienda.GemaTiendaScreen
 import com.sagrd.tasktally.presentation.mentor.perfil.PerfilScreen
@@ -62,8 +61,7 @@ fun TaskTallyNavDisplay(
                 navigator.replaceAll(targetDestination)
             }
         } else if (!isLoggedIn) {
-            val isAuthFlow = current == Screen.Login || current == Screen.Register
-            if (!isAuthFlow) {
+            if (current != Screen.Login) {
                 navigator.replaceAll(Screen.Login)
             }
         }
@@ -79,17 +77,7 @@ fun TaskTallyNavDisplay(
         entryProvider = entryProvider {
             entry<Screen.Login> {
                 LoginScreen(
-                    onNavigateToRegister = {
-                        navigator.navigate(Screen.Register)
-                    },
                     onLoginSuccess = {}
-                )
-            }
-
-            entry<Screen.Register> {
-                RegisterScreen(
-                    onNavigateBack = { navigator.goBack() },
-                    onRegisterSuccess = { navigator.goBack() }
                 )
             }
 
@@ -137,7 +125,7 @@ fun TaskTallyNavDisplay(
                 val user = currentUser.currentUser
                 if (user != null) {
                     ZonaScreen(
-                        userId = (user.gemaId ?: user.mentorId) ?: "",
+                        zonaId = user.zoneId ?: "",
                         isMentor = user.role == "mentor"
                     )
                 }

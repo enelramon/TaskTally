@@ -10,7 +10,6 @@ data class ZonaUiState(
     val gemas: List<Gema> = emptyList(),
     val zonaName: String = "",
     val isEditingName: Boolean = false,
-    val showJoinCodeDialog: Boolean = false,
     val isMentor: Boolean = false,
-    val currentUserId: String? = null
+    val currentZonaId: String? = null
 )

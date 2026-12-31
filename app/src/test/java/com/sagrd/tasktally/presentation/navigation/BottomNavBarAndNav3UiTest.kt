@@ -6,7 +6,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.navigation3.runtime.entryProvider
@@ -14,8 +13,6 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import com.sagrd.tasktally.presentation.auth.LoginContent
 import com.sagrd.tasktally.presentation.auth.LoginUiState
-import com.sagrd.tasktally.presentation.auth.RegisterContent
-import com.sagrd.tasktally.presentation.auth.RegisterUiState
 import com.sagrd.tasktally.presentation.componentes.BottomNavBar.BottomNavBar
 import com.sagrd.tasktally.ui.theme.TaskTallyTheme
 import org.junit.Assert.assertEquals
@@ -81,7 +78,7 @@ class BottomNavBarAndNav3UiTest {
     }
 
     @Test
-    fun `NavDisplay navega de Login a Register y regresa con TaskTallyNavigator`() {
+    fun `NavDisplay renderiza Login y navega a EditTarea con TaskTallyNavigator`() {
         composeTestRule.setContent {
             TaskTallyTheme {
                 val backStack = rememberNavBackStack(Screen.Login)
@@ -96,15 +93,7 @@ class BottomNavBarAndNav3UiTest {
                                 uiState = LoginUiState(),
                                 snackbarHostState = remember { SnackbarHostState() },
                                 onEvent = {},
-                                onNavigateToRegister = { navigator.navigate(Screen.Register) }
-                            )
-                        }
-                        entry<Screen.Register> {
-                            RegisterContent(
-                                uiState = RegisterUiState(),
-                                snackbarHostState = remember { SnackbarHostState() },
-                                onEvent = {},
-                                onNavigateBack = { navigator.goBack() }
+                                onGoogleSignInClick = { navigator.navigate(Screen.EditTarea("t-42")) }
                             )
                         }
                         entry<Screen.EditTarea> { key ->
@@ -116,11 +105,7 @@ class BottomNavBarAndNav3UiTest {
         }
 
         composeTestRule.onNodeWithText("Bienvenido a TaskTally").assertIsDisplayed()
-
-        composeTestRule.onNodeWithText("Regístrate").performClick()
-        composeTestRule.onNodeWithText("Selecciona tu Rol").assertIsDisplayed()
-
-        composeTestRule.onNodeWithContentDescription("Volver").performClick()
-        composeTestRule.onNodeWithText("Bienvenido a TaskTally").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Continuar con Google").performClick()
+        composeTestRule.onNodeWithText("Editando tarea t-42").assertIsDisplayed()
     }
 }

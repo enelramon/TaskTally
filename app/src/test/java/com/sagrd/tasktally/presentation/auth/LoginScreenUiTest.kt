@@ -29,46 +29,47 @@ class LoginScreenUiTest {
     val composeTestRule = createComposeRule()
 
     @Test
-    fun `boton Iniciar Sesion inicia deshabilitado cuando campos estan vacios`() {
+    fun `muestra botones de Google y QR habilitados`() {
+        var googleClicked = false
+        val events = mutableListOf<LoginUiEvent>()
+
         composeTestRule.setContent {
             TaskTallyTheme {
                 LoginContent(
-                    uiState = LoginUiState(username = "", password = ""),
+                    uiState = LoginUiState(isLoading = false),
                     snackbarHostState = remember { SnackbarHostState() },
-                    onEvent = {},
-                    onNavigateToRegister = {}
+                    onEvent = { events.add(it) },
+                    onGoogleSignInClick = { googleClicked = true }
                 )
             }
         }
 
         composeTestRule.onNodeWithText("Bienvenido a TaskTally").assertIsDisplayed()
-        composeTestRule.onNode(hasText("Iniciar Sesión") and hasClickAction()).assertIsNotEnabled()
+        val googleButton = composeTestRule.onNode(hasText("Continuar con Google") and hasClickAction())
+        googleButton.assertIsEnabled()
+        googleButton.performClick()
+        assertTrue(googleClicked)
+
+        val qrButton = composeTestRule.onNode(hasText("Soy Gema: escanear QR") and hasClickAction())
+        qrButton.assertIsEnabled()
+        qrButton.performClick()
+        assertEquals(listOf<LoginUiEvent>(LoginUiEvent.ScanQrUnavailable), events)
     }
 
     @Test
-    fun `al llenar campos boton Iniciar Sesion emite SubmitLogin y Registrate navega`() {
-        val events = mutableListOf<LoginUiEvent>()
-        var registerClicked = false
-
+    fun `deshabilita botones durante carga`() {
         composeTestRule.setContent {
             TaskTallyTheme {
                 LoginContent(
-                    uiState = LoginUiState(username = "mentor1", password = "secret123"),
+                    uiState = LoginUiState(isLoading = true),
                     snackbarHostState = remember { SnackbarHostState() },
-                    onEvent = { events.add(it) },
-                    onNavigateToRegister = { registerClicked = true }
+                    onEvent = {},
+                    onGoogleSignInClick = {}
                 )
             }
         }
 
-        val submitButton = composeTestRule.onNode(hasText("Iniciar Sesión") and hasClickAction())
-        submitButton.assertIsEnabled()
-        submitButton.performClick()
-
-        assertEquals(listOf<LoginUiEvent>(LoginUiEvent.SubmitLogin), events)
-
-        composeTestRule.onNodeWithText("Regístrate").performClick()
-        assertTrue(registerClicked)
+        composeTestRule.onNode(hasText("Soy Gema: escanear QR") and hasClickAction()).assertIsNotEnabled()
     }
 
     @Test
@@ -77,17 +78,17 @@ class LoginScreenUiTest {
             TaskTallyTheme {
                 val snackbarHostState = remember { SnackbarHostState() }
                 LaunchedEffect(Unit) {
-                    snackbarHostState.showSnackbar("Usuario o contraseña incorrectos.")
+                    snackbarHostState.showSnackbar("Inicio de sesión cancelado.")
                 }
                 LoginContent(
-                    uiState = LoginUiState(username = "mentor1", password = "bad"),
+                    uiState = LoginUiState(),
                     snackbarHostState = snackbarHostState,
                     onEvent = {},
-                    onNavigateToRegister = {}
+                    onGoogleSignInClick = {}
                 )
             }
         }
 
-        composeTestRule.onNodeWithText("Usuario o contraseña incorrectos.").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Inicio de sesión cancelado.").assertIsDisplayed()
     }
 }

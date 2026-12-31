@@ -1,21 +1,37 @@
 package com.sagrd.tasktally.presentation.zona
 
-import android.content.ClipData
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.toClipEntry
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -24,11 +40,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sagrd.tasktally.domain.models.Gema
 import com.sagrd.tasktally.domain.models.Zona
 import com.sagrd.tasktally.ui.theme.TaskTallyTheme
-import kotlinx.coroutines.launch
 
 @Composable
 fun ZonaScreen(
-    userId: String,
+    zonaId: String,
     isMentor: Boolean,
     modifier: Modifier = Modifier,
     viewModel: ZonaViewModel = hiltViewModel()
@@ -36,8 +51,8 @@ fun ZonaScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    LaunchedEffect(userId, isMentor) {
-        viewModel.onEvent(ZonaUiEvent.LoadZona(userId, isMentor))
+    LaunchedEffect(zonaId, isMentor) {
+        viewModel.onEvent(ZonaUiEvent.LoadZona(zonaId, isMentor))
     }
 
     LaunchedEffect(state.userMessage) {
@@ -121,15 +136,6 @@ fun ZonaContent(
             hostState = snackbarHostState,
             modifier = Modifier.align(Alignment.BottomCenter)
         )
-
-        val currentZona = state.zona
-        if (state.showJoinCodeDialog && currentZona != null) {
-            JoinCodeDialog(
-                joinCode = currentZona.joinCode,
-                onDismiss = { onEvent(ZonaUiEvent.HideJoinCodeDialog) },
-                onGenerateNew = { onEvent(ZonaUiEvent.GenerateNewJoinCode) }
-            )
-        }
     }
 }
 
@@ -217,40 +223,6 @@ private fun MentorZoneContent(
             Column(
                 modifier = Modifier.padding(16.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Código de Acceso",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-
-                    Button(
-                        onClick = { onEvent(ZonaUiEvent.ShowJoinCodeDialog) }
-                    ) {
-                        Text("Ver Código")
-                    }
-                }
-
-                Text(
-                    text = "Las gemas pueden unirse usando este código",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Card(
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp)
-            ) {
                 Text(
                     text = "Gemas (${state.gemas.size})",
                     style = MaterialTheme.typography.titleMedium,
@@ -261,7 +233,7 @@ private fun MentorZoneContent(
 
                 if (state.gemas.isEmpty()) {
                     Text(
-                        text = "No hay gemas en esta zona",
+                        text = "No hay gemas en esta zona. La gestión por QR llegará en el siguiente paso.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -393,83 +365,15 @@ private fun EmptyZoneContent(isMentor: Boolean) {
 
                 Text(
                     text = if (isMentor)
-                        "Contacta al administrador para crear tu zona"
+                        "Verifica tu conexión para terminar de crear tu zona"
                     else
-                        "Solicita el código de acceso a tu mentor",
+                        "Solicita el código QR de vinculación a tu tutor",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
     }
-}
-
-@Composable
-private fun JoinCodeDialog(
-    joinCode: String,
-    onDismiss: () -> Unit,
-    onGenerateNew: () -> Unit
-) {
-    val clipboard = LocalClipboard.current
-    val coroutineScope = rememberCoroutineScope()
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Código de Acceso") },
-        text = {
-            Column {
-                Text(
-                    text = "Comparte este código con tus gemas:",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Card(
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = joinCode,
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-
-                        IconButton(
-                            onClick = {
-                                coroutineScope.launch {
-                                    clipboard.setClipEntry(
-                                        ClipData.newPlainText("Código de zona", joinCode).toClipEntry()
-                                    )
-                                }
-                            }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.ContentCopy,
-                                contentDescription = "Copiar código"
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cerrar")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onGenerateNew) {
-                Text("Generar Nuevo")
-            }
-        }
-    )
 }
 
 @Preview(showBackground = true)
@@ -480,14 +384,14 @@ private fun ZonaMentorContentPreview() {
             state = ZonaUiState(
                 isMentor = true,
                 zona = Zona(
-                    zonaId = "1",
+                    zonaId = "zona-1",
                     nombre = "Familia Pérez",
-                    joinCode = "FAM123",
-                    mentorId = "1"
+                    joinCode = "",
+                    mentorId = "uid-mentor"
                 ),
                 gemas = listOf(
-                    Gema(gemaId = "1", nombre = "Sofía", apellido = "Pérez", puntosActuales = 120),
-                    Gema(gemaId = "2", nombre = "Mateo", apellido = "Pérez", puntosActuales = 80)
+                    Gema(gemaId = "g1", nombre = "Sofía", puntosActuales = 120),
+                    Gema(gemaId = "g2", nombre = "Mateo", puntosActuales = 80)
                 )
             ),
             isMentor = true,
