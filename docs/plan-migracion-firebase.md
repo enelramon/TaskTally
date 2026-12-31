@@ -1,12 +1,38 @@
 # Plan de migración: API REST a Firebase
 
-Estado: **propuesta refinada, sin implementar**. Basado en `master` (AGP `9.0.1`,
-Gradle `9.1.0`, Built-in Kotlin `2.2.21`, KSP `2.3.6`, Hilt `2.59.2`, Navigation 3
-`1.2.2`, R8 activo y 209 pruebas con Robolectric + JaCoCo), alineado con los
-patrones ya probados en **FacturaGo**.
+Estado: **en implementación** (fases 0 a 3 en `master`, commit `6800472`, CI en
+verde). Ver el progreso abajo.
 
 En este documento "tutor" es el rol que el código llama `mentor`. Los nombres del
 código no cambian.
+
+## Progreso
+
+| Fase | Estado | PR | Notas |
+|------|--------|----|-------|
+| 0. Preparación | Completa | #17, #18 | Paquete `com.sagrd.tasktally`, Auth, Firestore, App Check, Crashlytics y `google-services.json` desde un secreto del CI. |
+| 1. IDs | Completa en dominio y presentación | #15 | Room y los DTOs conservan `Int`; se eliminan en la fase 6. |
+| 2. Reglas | **Requiere correcciones** | #16 | Reglas, pruebas y job de CI creados. Ver los huecos abajo. |
+| 3. Tutor | Completa en código | #19 | Google Sign-In, aprovisionamiento del tutor y zonas en Firestore. No se verificó en un dispositivo. |
+| 4. Gemas y QR | Pendiente | | |
+| 5. Tareas y puntos | Pendiente | | `GemaRepositoryImpl` y `MentorRepositoryImpl` todavía usan la API. |
+| 6. Limpieza | Pendiente | | |
+
+Además, #13 actualizó a AGP 9, Gradle 9.1 y JDK 25, y se agregó un workflow manual
+de release firmado.
+
+### Huecos en `firestore.rules`
+
+Identificados leyendo las reglas; falta reproducirlos en el emulador.
+
+| # | Problema | Corrección propuesta |
+|---|----------|----------------------|
+| H1 | `vinculoPorQr()` no comprueba ninguna invitación. Un usuario anónimo que conozca `zonaId` y `gemaId` puede apropiarse de una Gema y gastar sus puntos. | Exigir con `getAfter()` un `vinculos/{uid}` para esa zona y Gema, creado en el mismo batch. |
+| H2 | `completarTarea()` acepta una ejecución que ya estaba completada. Se pueden sumar sus puntos repetidas veces. | Exigir que la ejecución no estuviera completada antes del batch. |
+| H3 | Crear un documento en `canjes` no exige descontar el saldo. | Exigir en `canjes` que `gemas/{gemaId}` apunte a ese canje y baje el saldo en el mismo batch; impedir reutilizar un canje existente. |
+| H4 | Cualquier usuario anónimo puede leer una zona y sus colecciones si conoce el `zonaId`, sin estar vinculado. | Exigir un vínculo vigente (`vinculos/{uid}` y `dispositivoUid`) para leer. |
+
+H1 a H3 deben corregirse antes de la fase 4, y cada uno necesita una prueba negativa.
 
 ## 1. Objetivo y alcance
 
