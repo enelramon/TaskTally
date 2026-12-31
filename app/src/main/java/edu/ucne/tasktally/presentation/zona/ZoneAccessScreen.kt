@@ -17,7 +17,6 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -34,11 +33,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import edu.ucne.tasktally.ui.theme.TaskTallyTheme
+import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ZoneAccessScreen(
     onZoneAccessGranted: () -> Unit,
@@ -49,19 +50,34 @@ fun ZoneAccessScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    LaunchedEffect(state.userMessage) {
-        state.userMessage?.let { message ->
-            snackbarHostState.showSnackbar(message)
-            viewModel.onEvent(ZoneAccessUiEvent.UserMessageShown)
+    LaunchedEffect(Unit) {
+        viewModel.uiEffect.collect { effect ->
+            when (effect) {
+                is ZoneAccessUiEffect.ShowMessage ->
+                    launch { snackbarHostState.showSnackbar(effect.message) }
+                ZoneAccessUiEffect.ZoneAccessGranted ->
+                    onZoneAccessGranted()
+            }
         }
     }
 
-    LaunchedEffect(state.hasZoneAccess) {
-        if (state.hasZoneAccess) {
-            onZoneAccessGranted()
-        }
-    }
+    ZoneAccessContent(
+        state = state,
+        snackbarHostState = snackbarHostState,
+        onEvent = viewModel::onEvent,
+        onLogout = onLogout,
+        modifier = modifier
+    )
+}
 
+@Composable
+fun ZoneAccessContent(
+    state: ZoneAccessUiState,
+    snackbarHostState: SnackbarHostState,
+    onEvent: (ZoneAccessUiEvent) -> Unit,
+    onLogout: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     Box(modifier = modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
@@ -100,7 +116,7 @@ fun ZoneAccessScreen(
 
             OutlinedTextField(
                 value = state.zoneCode,
-                onValueChange = { viewModel.onEvent(ZoneAccessUiEvent.OnZoneCodeChange(it)) },
+                onValueChange = { onEvent(ZoneAccessUiEvent.OnZoneCodeChange(it)) },
                 label = { Text("Código de Zona") },
                 placeholder = { Text("Ingresa el código aquí") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
@@ -120,7 +136,7 @@ fun ZoneAccessScreen(
             Spacer(modifier = Modifier.height(24.dp))
 
             Button(
-                onClick = { viewModel.onEvent(ZoneAccessUiEvent.JoinZone) },
+                onClick = { onEvent(ZoneAccessUiEvent.JoinZone) },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = state.zoneCode.isNotBlank() && !state.isLoading
             ) {
@@ -161,6 +177,19 @@ fun ZoneAccessScreen(
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier.align(Alignment.BottomCenter)
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun ZoneAccessContentPreview() {
+    TaskTallyTheme {
+        ZoneAccessContent(
+            state = ZoneAccessUiState(zoneCode = "FAM123"),
+            snackbarHostState = remember { SnackbarHostState() },
+            onEvent = {},
+            onLogout = {}
         )
     }
 }
