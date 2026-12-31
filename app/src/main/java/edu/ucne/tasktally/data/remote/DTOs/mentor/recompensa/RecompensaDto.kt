@@ -1,7 +1,10 @@
 package edu.ucne.tasktally.data.remote.DTOs.mentor.recompensa
 
+import com.squareup.moshi.JsonClass
+
 import com.squareup.moshi.Json
 
+@JsonClass(generateAdapter = true)
 data class RecompensaDto(
     @Json(name = "recompensaId") val recompensaId: Int,
     @Json(name = "createdBy") val createdBy: Int,

@@ -1,5 +1,8 @@
 package edu.ucne.tasktally.data.remote.DTOs.gema.tarea
 
+import com.squareup.moshi.JsonClass
+
+@JsonClass(generateAdapter = true)
 data class TareasGemaResponse(
     val tareaId: Int = 0,
     val gemaId: Int = 0,

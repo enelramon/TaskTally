@@ -1,8 +1,11 @@
 package edu.ucne.tasktally.data.remote.DTOs.auth
 
+import com.squareup.moshi.JsonClass
+
 import com.squareup.moshi.Json
 
 
+@JsonClass(generateAdapter = true)
 data class RegisterRequest(
     @Json(name = "userName") val userName: String,
     @Json(name = "password") val password: String,
@@ -10,6 +13,7 @@ data class RegisterRequest(
     @Json(name = "role") val role: String
 )
 
+@JsonClass(generateAdapter = true)
 data class RegisterResponse(
     @Json(name = "success") val success: Boolean,
     @Json(name = "message") val message: String?,
@@ -20,6 +24,7 @@ data class RegisterResponse(
     @Json(name = "joinCode") val joinCode: String?
 )
 
+@JsonClass(generateAdapter = true)
 data class AssignRoleRequest(
     @Json(name = "userId") val userId: Int,
     @Json(name = "role") val role: String

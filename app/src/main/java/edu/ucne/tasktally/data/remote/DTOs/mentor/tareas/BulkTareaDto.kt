@@ -1,7 +1,10 @@
 package edu.ucne.tasktally.data.remote.DTOs.mentor.tareas
 
+import com.squareup.moshi.JsonClass
+
 import com.squareup.moshi.Json
 
+@JsonClass(generateAdapter = true)
 data class BulkTareasRequest(
     @Json(name = "mentorId") val mentorId: Int,
 
@@ -9,6 +12,7 @@ data class BulkTareasRequest(
     @Json(name = "tareas") val tareas: List<TareaOperationDto>
 )
 
+@JsonClass(generateAdapter = true)
 data class TareaOperationDto(
     @Json(name = "accion") val accion: String, // create, update, delete
     @Json(name = "tareasGroupId") val tareasGroupId: Int?,
@@ -20,12 +24,14 @@ data class TareaOperationDto(
     @Json(name = "nombreImgVector") val nombreImgVector: String?,
 )
 
+@JsonClass(generateAdapter = true)
 data class BulkTareasResponse(
     @Json(name = "successful") val successful: Int,
     @Json(name = "failed") val failed: Int,
     @Json(name = "results") val results: List<TareaOperationResult>
 )
 
+@JsonClass(generateAdapter = true)
 data class TareaOperationResult(
     @Json(name = "accion") val accion: String,
     @Json(name = "tareasGroupId") val tareasGroupId: Int?,
