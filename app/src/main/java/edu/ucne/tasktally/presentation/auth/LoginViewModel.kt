@@ -9,13 +9,11 @@ import edu.ucne.tasktally.domain.usecases.auth.GetCurrentUserUseCase
 import edu.ucne.tasktally.domain.usecases.auth.LoginUseCase
 import edu.ucne.tasktally.domain.usecases.auth.LogoutUseCase
 import edu.ucne.tasktally.domain.usecases.gema.CheckGemaZoneAccessUseCase
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -35,9 +33,6 @@ class LoginViewModel @Inject constructor(
 
     private val _isLoggedIn = MutableStateFlow(false)
     val isLoggedIn: StateFlow<Boolean> = _isLoggedIn.asStateFlow()
-
-    private val _uiEffect = Channel<LoginUiEffect>(Channel.BUFFERED)
-    val uiEffect = _uiEffect.receiveAsFlow()
 
     init {
         observeAuthSession()
@@ -80,6 +75,8 @@ class LoginViewModel @Inject constructor(
             LoginUiEvent.SubmitLogin -> submitLogin()
             LoginUiEvent.Logout -> logout()
             LoginUiEvent.RefreshZoneAccess -> refreshZoneAccess()
+            LoginUiEvent.UserMessageShown ->
+                _uiState.update { it.copy(userMessage = null) }
         }
     }
 
@@ -87,7 +84,7 @@ class LoginViewModel @Inject constructor(
         val currentState = _uiState.value
         if (currentState.isLoading) return
 
-        _uiState.update { it.copy(isLoading = true) }
+        _uiState.update { it.copy(isLoading = true, userMessage = null) }
 
         viewModelScope.launch {
             try {
@@ -97,8 +94,12 @@ class LoginViewModel @Inject constructor(
                     }
                     is Resource.Error -> {
                         Timber.w("Inicio de sesión rechazado: %s", result.message)
-                        _uiState.update { it.copy(isLoading = false) }
-                        emitError(result.message ?: "No se pudo iniciar sesión")
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                userMessage = result.message ?: "No se pudo iniciar sesión"
+                            )
+                        }
                     }
                     is Resource.Loading -> {
                         _uiState.update { it.copy(isLoading = true) }
@@ -106,8 +107,12 @@ class LoginViewModel @Inject constructor(
                 }
             } catch (e: Exception) {
                 Timber.e(e, "submitLogin falló")
-                _uiState.update { it.copy(isLoading = false) }
-                emitError("Error inesperado al iniciar sesión")
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        userMessage = "Error inesperado al iniciar sesión"
+                    )
+                }
             }
         }
     }
@@ -131,8 +136,12 @@ class LoginViewModel @Inject constructor(
             }
             is Resource.Error -> {
                 Timber.w("Verificación de zona falló: %s", result.message)
-                _uiState.update { it.copy(hasZoneAccess = false) }
-                emitError(result.message ?: "Error al verificar acceso a la zona")
+                _uiState.update {
+                    it.copy(
+                        hasZoneAccess = false,
+                        userMessage = result.message ?: "Error al verificar acceso a la zona"
+                    )
+                }
             }
             is Resource.Loading -> Unit
         }
@@ -151,14 +160,10 @@ class LoginViewModel @Inject constructor(
                 }
             } catch (e: Exception) {
                 Timber.e(e, "refreshZoneAccess falló")
-                emitError("No se pudo actualizar el acceso a la zona")
+                _uiState.update {
+                    it.copy(userMessage = "No se pudo actualizar el acceso a la zona")
+                }
             }
-        }
-    }
-
-    private fun emitError(message: String) {
-        viewModelScope.launch {
-            _uiEffect.send(LoginUiEffect.ShowError(message))
         }
     }
 }

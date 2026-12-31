@@ -38,7 +38,6 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import edu.ucne.tasktally.ui.theme.TaskTallyTheme
-import kotlinx.coroutines.launch
 
 @Composable
 fun ZoneAccessScreen(
@@ -50,14 +49,17 @@ fun ZoneAccessScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    LaunchedEffect(Unit) {
-        viewModel.uiEffect.collect { effect ->
-            when (effect) {
-                is ZoneAccessUiEffect.ShowMessage ->
-                    launch { snackbarHostState.showSnackbar(effect.message) }
-                ZoneAccessUiEffect.ZoneAccessGranted ->
-                    onZoneAccessGranted()
-            }
+    LaunchedEffect(state.userMessage) {
+        state.userMessage?.let { message ->
+            snackbarHostState.showSnackbar(message)
+            viewModel.onEvent(ZoneAccessUiEvent.UserMessageShown)
+        }
+    }
+
+    LaunchedEffect(state.hasZoneAccess) {
+        if (state.hasZoneAccess) {
+            viewModel.onEvent(ZoneAccessUiEvent.ZoneAccessHandled)
+            onZoneAccessGranted()
         }
     }
 

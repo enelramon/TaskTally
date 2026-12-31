@@ -3,19 +3,19 @@ package edu.ucne.tasktally.presentation.mentor.recompensas.list
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import edu.ucne.tasktally.domain.common.Resource
 import edu.ucne.tasktally.domain.usecases.auth.GetCurrentUserUseCase
 import edu.ucne.tasktally.domain.usecases.mentor.GetTareasRecompensasMentorRemoteUseCase
 import edu.ucne.tasktally.domain.usecases.mentor.recompensa.DeleteRecompensaMentorLocalUseCase
 import edu.ucne.tasktally.domain.usecases.mentor.recompensa.ObserveRecompensasByMentorIdLocalUseCase
 import edu.ucne.tasktally.domain.usecases.sync.TriggerSyncUseCase
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import timber.log.Timber
 import javax.inject.Inject
 
 @HiltViewModel
@@ -36,12 +36,14 @@ class ListRecompensaViewModel @Inject constructor(
 
     private fun loadInitialData() {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                getCurrentUserUseCase().first()
-            }.let { userData ->
+            try {
+                val userData = getCurrentUserUseCase().first()
                 val username = userData.username ?: "Mentor"
                 _state.update { it.copy(mentorName = username) }
                 onEvent(ListRecompensaUiEvent.Load)
+            } catch (e: Exception) {
+                Timber.e(e, "loadInitialData recompensas falló")
+                _state.update { it.copy(userMessage = "Error al cargar perfil de mentor") }
             }
         }
     }
@@ -50,75 +52,66 @@ class ListRecompensaViewModel @Inject constructor(
         when (event) {
             ListRecompensaUiEvent.Load -> loadRecompensas()
             ListRecompensaUiEvent.Refresh -> loadRecompensas()
-            ListRecompensaUiEvent.CreateNew -> {
+            ListRecompensaUiEvent.CreateNew ->
                 _state.update { it.copy(navigateToCreate = true) }
-            }
-            is ListRecompensaUiEvent.Edit -> {
-                _state.update { it.copy(navigateToEdit = event.recompensa) }
-            }
-            is ListRecompensaUiEvent.ShowDeleteConfirmation -> {
+            is ListRecompensaUiEvent.Edit ->
+                _state.update { it.copy(navigateToEditId = event.recompensa.recompensaId) }
+            is ListRecompensaUiEvent.ShowDeleteConfirmation ->
                 _state.update { it.copy(recompensaToDelete = event.recompensa) }
-            }
             ListRecompensaUiEvent.ConfirmDelete -> confirmDelete()
-            ListRecompensaUiEvent.DismissDeleteConfirmation -> {
+            ListRecompensaUiEvent.DismissDeleteConfirmation ->
                 _state.update { it.copy(recompensaToDelete = null) }
-            }
+            ListRecompensaUiEvent.UserMessageShown ->
+                _state.update { it.copy(userMessage = null) }
+            ListRecompensaUiEvent.NavigationHandled ->
+                _state.update { it.copy(navigateToCreate = false, navigateToEditId = null) }
         }
     }
 
     private fun loadRecompensas() {
         viewModelScope.launch {
-            _state.update { it.copy(isLoading = true, error = null) }
+            _state.update { it.copy(isLoading = true) }
 
             try {
-                val userData = withContext(Dispatchers.IO) {
-                    getCurrentUserUseCase().first()
-                }
+                val userData = getCurrentUserUseCase().first()
                 val mentorId = userData.mentorId
 
                 if (mentorId == null) {
                     _state.update {
                         it.copy(
                             isLoading = false,
-                            error = "No se encontró el ID del mentor"
+                            userMessage = "No se encontró el ID del mentor"
                         )
                     }
                     return@launch
                 }
 
-                val syncResult = withContext(Dispatchers.IO) {
-                    getTareasRecompensasMentorRemoteUseCase(mentorId = mentorId)
+                when (val syncResult = getTareasRecompensasMentorRemoteUseCase(mentorId = mentorId)) {
+                    is Resource.Error -> {
+                        Timber.w("Sincronización remota de recompensas falló: %s", syncResult.message)
+                        _state.update {
+                            it.copy(
+                                userMessage = "No se pudo sincronizar. Mostrando datos locales."
+                            )
+                        }
+                    }
+                    is Resource.Success, is Resource.Loading -> Unit
                 }
 
-                withContext(Dispatchers.IO) {
-                    observeRecompensasByMentorIdUseCase(mentorId).collect { recompensasMentor ->
-                        val (message, error) = when (syncResult) {
-                            is edu.ucne.tasktally.domain.common.Resource.Success -> {
-                                Pair("Datos sincronizados correctamente", null)
-                            }
-                            is edu.ucne.tasktally.domain.common.Resource.Error -> {
-                                Pair(null, "Error de sincronización: ${syncResult.message}. Mostrando datos locales.")
-                            }
-                            else -> Pair(null, null)
-                        }
-
-                        withContext(Dispatchers.Main) {
-                            _state.update {
-                                it.copy(
-                                    isLoading = false,
-                                    recompensas = recompensasMentor,
-                                    message = message,
-                                    error = error
-                                )
-                            }
-                        }
+                observeRecompensasByMentorIdUseCase(mentorId).collect { recompensasMentor ->
+                    _state.update {
+                        it.copy(
+                            isLoading = false,
+                            recompensas = recompensasMentor
+                        )
                     }
                 }
             } catch (e: Exception) {
+                Timber.e(e, "loadRecompensas falló")
                 _state.update {
                     it.copy(
                         isLoading = false,
-                        error = e.message ?: "Error al cargar las recompensas locales"
+                        userMessage = e.message ?: "Error al cargar las recompensas locales"
                     )
                 }
             }
@@ -138,31 +131,19 @@ class ListRecompensaViewModel @Inject constructor(
                     it.copy(
                         isDeleting = false,
                         recompensaToDelete = null,
-                        message = "Recompensa eliminada correctamente"
+                        userMessage = "Recompensa eliminada correctamente"
                     )
                 }
             } catch (e: Exception) {
+                Timber.e(e, "confirmDelete recompensa falló")
                 _state.update {
                     it.copy(
                         isDeleting = false,
                         recompensaToDelete = null,
-                        error = e.message ?: "Error al eliminar la recompensa"
+                        userMessage = e.message ?: "Error al eliminar la recompensa"
                     )
                 }
             }
         }
-    }
-
-    fun onNavigationHandled() {
-        _state.update {
-            it.copy(
-                navigateToCreate = false,
-                navigateToEdit = null
-            )
-        }
-    }
-
-    fun onMessageShown() {
-        _state.update { it.copy(message = null, error = null) }
     }
 }

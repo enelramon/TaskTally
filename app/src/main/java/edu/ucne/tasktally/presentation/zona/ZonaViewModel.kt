@@ -9,12 +9,10 @@ import edu.ucne.tasktally.domain.usecases.gema.zona.GetGemaZonaByIdUseCase
 import edu.ucne.tasktally.domain.usecases.mentor.zona.GetMentorZonaByIdUseCase
 import edu.ucne.tasktally.domain.usecases.mentor.zona.UpdateZoneCodeRemoteUseCase
 import edu.ucne.tasktally.domain.usecases.zona.UpdateZoneNameLocalUseCase
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -31,9 +29,6 @@ class ZonaViewModel @Inject constructor(
 
     private val _state = MutableStateFlow(ZonaUiState())
     val state: StateFlow<ZonaUiState> = _state.asStateFlow()
-
-    private val _uiEffect = Channel<ZonaUiEffect>(Channel.BUFFERED)
-    val uiEffect = _uiEffect.receiveAsFlow()
 
     fun onEvent(event: ZonaUiEvent) {
         when (event) {
@@ -66,6 +61,8 @@ class ZonaViewModel @Inject constructor(
                     loadZona(currentState.currentUserId, currentState.isMentor)
                 }
             }
+            ZonaUiEvent.UserMessageShown ->
+                _state.update { it.copy(userMessage = null) }
         }
     }
 
@@ -82,8 +79,7 @@ class ZonaViewModel @Inject constructor(
             if (isMentor) {
                 val mentorId = userId.toIntOrNull()
                 if (mentorId == null) {
-                    _state.update { it.copy(isLoading = false) }
-                    emitMessage("ID de mentor inválido")
+                    _state.update { it.copy(isLoading = false, userMessage = "ID de mentor inválido") }
                     return@launch
                 }
 
@@ -91,8 +87,7 @@ class ZonaViewModel @Inject constructor(
                 val zoneId = userData.zoneId
 
                 if (zoneId == null || zoneId <= 0) {
-                    _state.update { it.copy(isLoading = false) }
-                    emitMessage("No tienes una zona asignada")
+                    _state.update { it.copy(isLoading = false, userMessage = "No tienes una zona asignada") }
                     return@launch
                 }
 
@@ -107,8 +102,7 @@ class ZonaViewModel @Inject constructor(
             } else {
                 val gemaId = userId.toIntOrNull()
                 if (gemaId == null) {
-                    _state.update { it.copy(isLoading = false) }
-                    emitMessage("ID de gema inválido")
+                    _state.update { it.copy(isLoading = false, userMessage = "ID de gema inválido") }
                     return@launch
                 }
 
@@ -116,8 +110,7 @@ class ZonaViewModel @Inject constructor(
                 val zoneId = userData.zoneId
 
                 if (zoneId == null || zoneId <= 0) {
-                    _state.update { it.copy(isLoading = false) }
-                    emitMessage("No tienes una zona asignada")
+                    _state.update { it.copy(isLoading = false, userMessage = "No tienes una zona asignada") }
                     return@launch
                 }
 
@@ -132,8 +125,12 @@ class ZonaViewModel @Inject constructor(
             }
         } catch (e: Exception) {
             Timber.e(e, "loadZona falló")
-            _state.update { it.copy(isLoading = false) }
-            emitMessage("Error al cargar la zona: ${e.message}")
+            _state.update {
+                it.copy(
+                    isLoading = false,
+                    userMessage = "Error al cargar la zona: ${e.message}"
+                )
+            }
         }
     }
 
@@ -144,7 +141,7 @@ class ZonaViewModel @Inject constructor(
         val zoneId = zona?.zonaId
 
         if (zona == null || newName.isEmpty() || zoneId == null) {
-            emitMessage("Nombre de zona no válido")
+            _state.update { it.copy(userMessage = "Nombre de zona no válido") }
             return@launch
         }
 
@@ -158,14 +155,18 @@ class ZonaViewModel @Inject constructor(
                     zona = updatedZona,
                     isEditingName = false,
                     zonaName = "",
-                    isLoading = false
+                    isLoading = false,
+                    userMessage = "Nombre de zona actualizado"
                 )
             }
-            emitMessage("Nombre de zona actualizado")
         } catch (e: Exception) {
             Timber.e(e, "saveZonaName falló")
-            _state.update { it.copy(isLoading = false) }
-            emitMessage("Error al actualizar el nombre: ${e.message}")
+            _state.update {
+                it.copy(
+                    isLoading = false,
+                    userMessage = "Error al actualizar el nombre: ${e.message}"
+                )
+            }
         }
     }
 
@@ -175,7 +176,7 @@ class ZonaViewModel @Inject constructor(
         val mentorId = currentState.currentUserId?.toIntOrNull()
 
         if (zona == null || mentorId == null || zona.zonaId == 0) {
-            emitMessage("No hay zona disponible")
+            _state.update { it.copy(userMessage = "No hay zona disponible") }
             return@launch
         }
 
@@ -185,26 +186,32 @@ class ZonaViewModel @Inject constructor(
             when (val result = updateZoneCodeUseCase(zona.zonaId, mentorId)) {
                 is Resource.Success -> {
                     loadZona(currentState.currentUserId, currentState.isMentor)
-                    _state.update { it.copy(isLoading = false) }
-                    emitMessage("Código de acceso actualizado")
+                    _state.update {
+                        it.copy(
+                            isLoading = false,
+                            userMessage = "Código de acceso actualizado"
+                        )
+                    }
                 }
                 is Resource.Error -> {
                     Timber.w("generateNewJoinCode falló: %s", result.message)
-                    _state.update { it.copy(isLoading = false) }
-                    emitMessage(result.message ?: "Error al generar nuevo código")
+                    _state.update {
+                        it.copy(
+                            isLoading = false,
+                            userMessage = result.message ?: "Error al generar nuevo código"
+                        )
+                    }
                 }
                 is Resource.Loading -> Unit
             }
         } catch (e: Exception) {
             Timber.e(e, "generateNewJoinCode falló")
-            _state.update { it.copy(isLoading = false) }
-            emitMessage("Error al generar nuevo código: ${e.message}")
-        }
-    }
-
-    private fun emitMessage(message: String) {
-        viewModelScope.launch {
-            _uiEffect.send(ZonaUiEffect.ShowMessage(message))
+            _state.update {
+                it.copy(
+                    isLoading = false,
+                    userMessage = "Error al generar nuevo código: ${e.message}"
+                )
+            }
         }
     }
 }

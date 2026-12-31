@@ -38,12 +38,10 @@ fun ZonaScreen(
         viewModel.onEvent(ZonaUiEvent.LoadZona(userId, isMentor))
     }
 
-    LaunchedEffect(Unit) {
-        viewModel.uiEffect.collect { effect ->
-            when (effect) {
-                is ZonaUiEffect.ShowMessage ->
-                    snackbarHostState.showSnackbar(effect.message)
-            }
+    LaunchedEffect(state.userMessage) {
+        state.userMessage?.let { message ->
+            snackbarHostState.showSnackbar(message)
+            viewModel.onEvent(ZonaUiEvent.UserMessageShown)
         }
     }
 

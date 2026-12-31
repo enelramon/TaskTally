@@ -5,11 +5,9 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import edu.ucne.tasktally.domain.common.Resource
 import edu.ucne.tasktally.domain.usecases.auth.RegisterUseCase
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -22,9 +20,6 @@ class RegisterViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(RegisterUiState())
     val uiState: StateFlow<RegisterUiState> = _uiState.asStateFlow()
-
-    private val _uiEffect = Channel<RegisterUiEffect>(Channel.BUFFERED)
-    val uiEffect = _uiEffect.receiveAsFlow()
 
     fun onEvent(event: RegisterUiEvent) {
         when (event) {
@@ -39,6 +34,10 @@ class RegisterViewModel @Inject constructor(
             is RegisterUiEvent.OnRoleChange ->
                 _uiState.update { it.copy(role = event.role) }
             RegisterUiEvent.SubmitRegister -> submitRegister()
+            RegisterUiEvent.UserMessageShown ->
+                _uiState.update { it.copy(userMessage = null) }
+            RegisterUiEvent.NavigationHandled ->
+                _uiState.value = RegisterUiState()
         }
     }
 
@@ -46,7 +45,7 @@ class RegisterViewModel @Inject constructor(
         val currentState = _uiState.value
         if (currentState.isLoading) return
 
-        _uiState.update { it.copy(isLoading = true) }
+        _uiState.update { it.copy(isLoading = true, userMessage = null) }
 
         viewModelScope.launch {
             try {
@@ -58,19 +57,21 @@ class RegisterViewModel @Inject constructor(
                     currentState.role
                 )) {
                     is Resource.Success -> {
-                        val message = result.data?.message
-                            ?: "Registro exitoso. Inicia sesión con tus credenciales."
-                        _uiState.value = RegisterUiState()
-                        _uiEffect.send(RegisterUiEffect.RegisterSuccess(message))
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                registrationSuccess = true
+                            )
+                        }
                     }
                     is Resource.Error -> {
                         Timber.w("Registro rechazado: %s", result.message)
-                        _uiState.update { it.copy(isLoading = false) }
-                        _uiEffect.send(
-                            RegisterUiEffect.ShowError(
-                                result.message ?: "No se pudo completar el registro"
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                userMessage = result.message ?: "No se pudo completar el registro"
                             )
-                        )
+                        }
                     }
                     is Resource.Loading -> {
                         _uiState.update { it.copy(isLoading = true) }
@@ -78,8 +79,12 @@ class RegisterViewModel @Inject constructor(
                 }
             } catch (e: Exception) {
                 Timber.e(e, "submitRegister falló")
-                _uiState.update { it.copy(isLoading = false) }
-                _uiEffect.send(RegisterUiEffect.ShowError("Error inesperado al registrarse"))
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        userMessage = "Error inesperado al registrarse"
+                    )
+                }
             }
         }
     }

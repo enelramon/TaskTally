@@ -11,10 +11,11 @@ import edu.ucne.tasktally.domain.usecases.mentor.tarea.UpdateTareaMentorLocalUse
 import edu.ucne.tasktally.domain.usecases.sync.TriggerSyncUseCase
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import timber.log.Timber
 import javax.inject.Inject
 
 @HiltViewModel
@@ -35,37 +36,40 @@ class TareaViewModel @Inject constructor(
 
     private fun loadMentorName() {
         viewModelScope.launch {
-            val userData = getCurrentUserUseCase().first()
-            val username = userData.username ?: "Mentor"
-            _state.update { it.copy(mentorName = username) }
+            try {
+                val userData = getCurrentUserUseCase().first()
+                val username = userData.username ?: "Mentor"
+                _state.update { it.copy(mentorName = username) }
+            } catch (e: Exception) {
+                Timber.e(e, "loadMentorName falló")
+            }
         }
     }
 
     fun onEvent(event: TareaUiEvent) {
         when (event) {
+            is TareaUiEvent.LoadForEdit -> loadTareaParaEdicion(event.tareaId)
             is TareaUiEvent.OnTituloChange ->
                 _state.update { it.copy(titulo = event.value, tituloError = null) }
-
             is TareaUiEvent.OnDescripcionChange ->
                 _state.update { it.copy(descripcion = event.value) }
-
             is TareaUiEvent.OnPuntosChange ->
                 _state.update { it.copy(puntos = event.value, puntosError = null) }
-
             TareaUiEvent.OnShowImagePicker ->
                 _state.update { it.copy(showImagePicker = true) }
-
             TareaUiEvent.OnDismissImagePicker ->
                 _state.update { it.copy(showImagePicker = false) }
-
             is TareaUiEvent.OnImageSelected ->
                 _state.update { it.copy(imgVector = event.imageName, showImagePicker = false) }
-
             TareaUiEvent.Save -> onSave()
+            TareaUiEvent.UserMessageShown ->
+                _state.update { it.copy(userMessage = null) }
+            TareaUiEvent.NavigationHandled ->
+                _state.update { it.copy(navigateBack = false) }
         }
     }
 
-    fun loadTareaParaEdicion(id: String) {
+    private fun loadTareaParaEdicion(id: String) {
         viewModelScope.launch {
             _state.update { it.copy(isLoading = true, isEditing = true) }
 
@@ -85,13 +89,16 @@ class TareaViewModel @Inject constructor(
                     }
                 } else {
                     _state.update {
-                        it.copy(error = "No se encontró la tarea", isLoading = false)
+                        it.copy(isLoading = false, userMessage = "No se encontró la tarea")
                     }
                 }
-
             } catch (e: Exception) {
+                Timber.e(e, "loadTareaParaEdicion falló")
                 _state.update {
-                    it.copy(error = e.message ?: "Error al cargar la tarea", isLoading = false)
+                    it.copy(
+                        isLoading = false,
+                        userMessage = e.message ?: "Error al cargar la tarea"
+                    )
                 }
             }
         }
@@ -101,91 +108,95 @@ class TareaViewModel @Inject constructor(
         if (!validarCampos()) return
 
         viewModelScope.launch {
-            _state.update { it.copy(isLoading = true, error = null) }
+            _state.update { it.copy(isLoading = true, userMessage = null) }
 
-            val userData = getCurrentUserUseCase().first()
-            val mentorId = userData.mentorId
+            try {
+                val userData = getCurrentUserUseCase().first()
+                val mentorId = userData.mentorId
 
-            if (mentorId == null) {
-                _state.update { it.copy(isLoading = false, error = "No se encontró ID mentor") }
-                return@launch
-            }
+                if (mentorId == null) {
+                    _state.update {
+                        it.copy(isLoading = false, userMessage = "No se encontró ID mentor")
+                    }
+                    return@launch
+                }
 
-            val st = _state.value
+                val st = _state.value
 
-            if (st.isEditing && st.tareaId != null) {
-                updateTarea(mentorId, st)
-                triggerSyncUseCase()
-            } else {
-                createTarea(mentorId, st)
-                triggerSyncUseCase()
+                if (st.isEditing && st.tareaId != null) {
+                    updateTarea(st)
+                } else {
+                    createTarea(st)
+                }
+            } catch (e: Exception) {
+                Timber.e(e, "onSave tarea falló")
+                _state.update {
+                    it.copy(
+                        isLoading = false,
+                        userMessage = e.message ?: "Error al guardar la tarea"
+                    )
+                }
             }
         }
     }
 
-    private suspend fun createTarea(mentorId: Int, st: TareaUiState) {
-        try {
-            val tarea = TareaMentor(
-                titulo = st.titulo.trim(),
-                descripcion = st.descripcion.trim(),
-                puntos = st.puntos.toInt(),
-                nombreImgVector = st.imgVector,
-                isPendingCreate = true,
-                repetir = 1, // TODO agregar campo
-                dias = "Lun", // TODO agregar campo
+    private suspend fun createTarea(st: TareaUiState) {
+        val tarea = TareaMentor(
+            titulo = st.titulo.trim(),
+            descripcion = st.descripcion.trim(),
+            puntos = st.puntos.toInt(),
+            nombreImgVector = st.imgVector,
+            isPendingCreate = true,
+            repetir = 1,
+            dias = "Lun"
+        )
+
+        createTareaMentorLocalUseCase(tarea)
+        triggerSyncUseCase()
+
+        _state.update {
+            it.copy(
+                isLoading = false,
+                userMessage = "Guardado localmente",
+                navigateBack = true
             )
-
-            createTareaMentorLocalUseCase(tarea)
-
-            _state.update {
-                it.copy(
-                    isLoading = false,
-                    message = "Guardado localmente",
-                    navigateBack = true
-                )
-            }
-
-        } catch (e: Exception) {
-            _state.update { it.copy(isLoading = false, error = e.message) }
         }
     }
 
-    private suspend fun updateTarea(mentorId: Int, st: TareaUiState) {
-        try {
-
-            val tareaId = st.tareaId ?: run {
-                _state.update { it.copy(isLoading = false, error = "No se encontró la tarea para actualizar") }
-                return
-            }
-            val existingTarea = getTareaByIdUseCase(tareaId)
-            if (existingTarea == null) {
-                _state.update { it.copy(isLoading = false, error = "No se encontró la tarea para actualizar") }
-                return
-            }
-
-            val tarea = existingTarea.copy(
-                titulo = st.titulo.trim(),
-                descripcion = st.descripcion.trim(),
-                puntos = st.puntos.toInt(),
-                repetir = 0, // TODO agregar campo
-                dias = "Lun", // TODO agregar campo",
-                nombreImgVector = st.imgVector,
-                isPendingUpdate = true,
-                isPendingCreate = false
-            )
-
-            updateTareaMentorUseCase(tarea)
-
+    private suspend fun updateTarea(st: TareaUiState) {
+        val tareaId = st.tareaId ?: run {
             _state.update {
-                it.copy(
-                    isLoading = false,
-                    message = "Tarea actualizada",
-                    navigateBack = true
-                )
+                it.copy(isLoading = false, userMessage = "No se encontró la tarea para actualizar")
             }
+            return
+        }
 
-        } catch (e: Exception) {
-            _state.update { it.copy(isLoading = false, error = e.message) }
+        val existingTarea = getTareaByIdUseCase(tareaId)
+        if (existingTarea == null) {
+            _state.update {
+                it.copy(isLoading = false, userMessage = "No se encontró la tarea para actualizar")
+            }
+            return
+        }
+
+        val tarea = existingTarea.copy(
+            titulo = st.titulo.trim(),
+            descripcion = st.descripcion.trim(),
+            puntos = st.puntos.toInt(),
+            nombreImgVector = st.imgVector,
+            isPendingUpdate = true,
+            isPendingCreate = false
+        )
+
+        updateTareaMentorUseCase(tarea)
+        triggerSyncUseCase()
+
+        _state.update {
+            it.copy(
+                isLoading = false,
+                userMessage = "Tarea actualizada",
+                navigateBack = true
+            )
         }
     }
 
@@ -195,18 +206,11 @@ class TareaViewModel @Inject constructor(
             _state.update { it.copy(tituloError = "El título es requerido") }
             ok = false
         }
-        if (_state.value.puntos.toIntOrNull() == null || _state.value.puntos.toInt() <= 0) {
+        val puntos = _state.value.puntos.toIntOrNull()
+        if (puntos == null || puntos <= 0) {
             _state.update { it.copy(puntosError = "Puntos inválidos") }
             ok = false
         }
         return ok
-    }
-
-    fun onNavigationHandled() {
-        _state.update { it.copy(navigateBack = false) }
-    }
-
-    fun onMessageShown() {
-        _state.update { it.copy(message = null, error = null) }
     }
 }

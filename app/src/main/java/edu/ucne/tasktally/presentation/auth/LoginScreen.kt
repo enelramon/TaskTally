@@ -50,12 +50,10 @@ fun LoginScreen(
         }
     }
 
-    LaunchedEffect(Unit) {
-        viewModel.uiEffect.collect { effect ->
-            when (effect) {
-                is LoginUiEffect.ShowError ->
-                    snackbarHostState.showSnackbar(effect.message)
-            }
+    LaunchedEffect(uiState.userMessage) {
+        uiState.userMessage?.let { message ->
+            snackbarHostState.showSnackbar(message)
+            viewModel.onEvent(LoginUiEvent.UserMessageShown)
         }
     }
 

@@ -8,7 +8,7 @@ Auditoría del código fuente actual de **TaskTally** frente a las reglas de [an
 > - `HttpLoggingInterceptor` seguro con `redactHeader("Authorization")` y `Level.NONE` en release en [ApiModule.kt](../app/src/main/java/edu/ucne/tasktally/di/ApiModule.kt).
 > - `UNAUTHENTICATED_PATHS` explícitas en [AuthInterceptor.kt](../app/src/main/java/edu/ucne/tasktally/data/remote/interceptors/AuthInterceptor.kt).
 > - `Timber.DebugTree()` inicializado solo en debug en [TaskTallyApplication.kt](../app/src/main/java/edu/ucne/tasktally/TaskTallyApplication.kt).
-> - Patrón MVI con `UiEffect` + `Channel` y composable stateless ya implementado en `presentation/gema/tareas/` y `presentation/gema/tienda/`.
+> - Patrón MVI de estado único (`StateFlow<XxxUiState>` + `onEvent`, sin `Channel`) con composables stateless y `@Preview` en `TaskTallyTheme`.
 > - Cero usos de `SavedStateHandle` en ViewModels y workflow de CI activo en [android-ci.yml](../.github/workflows/android-ci.yml).
 
 ---
@@ -24,7 +24,7 @@ Auditoría del código fuente actual de **TaskTally** frente a las reglas de [an
 | **Pureza de `domain/`** | Alta (P1) | `domain/` importa clases de `data/` (`Resource`, `AuthRepository`, DTOs) y de Android (`Log`, `WorkManager`). Dos casos de uso sin `operator fun invoke`. | [GemaRepository.kt](../app/src/main/java/edu/ucne/tasktally/domain/repository/GemaRepository.kt), [TriggerSyncUseCase.kt](../app/src/main/java/edu/ucne/tasktally/domain/usecases/sync/TriggerSyncUseCase.kt), [UpdateZoneNameLocalUseCase.kt](../app/src/main/java/edu/ucne/tasktally/domain/usecases/zona/UpdateZoneNameLocalUseCase.kt) |
 | **Capa remota** | Media (P1) | `RemoteDataSource` solo cubre 3 endpoints y lanza `Exception` cruda en lugar de devolver `Result<Dto>`; el resto de repositorios llama a Retrofit directamente. | [RemoteDataSource.kt](../app/src/main/java/edu/ucne/tasktally/data/remote/RemoteDataSource.kt) |
 | **Navegación y ciclo de vida** | Media (P1–P2) | 5 usos de `collectAsState()` sin ciclo de vida; `BottomNavBar` y `NavigationGuard` reciben `NavController` en vez de callbacks/estado. | [TaskTallyApp.kt](../app/src/main/java/edu/ucne/tasktally/presentation/TaskTallyApp.kt), [TaskTallyNavHost.kt](../app/src/main/java/edu/ucne/tasktally/presentation/navigation/TaskTallyNavHost.kt), [BottomNavBar.kt](../app/src/main/java/edu/ucne/tasktally/presentation/componentes/BottomNavBar/BottomNavBar.kt) |
-| **MVI en pantallas legacy** | Media (P2) | 9 de 11 ViewModels aún no usan `UiEffect`/`Channel` ni `Timber`; 6 `UiState` mantienen errores/mensajes/`navigateBack`; 3 pantallas sin `@Preview` y 2 sin composable stateless. | `presentation/auth/`, `presentation/mentor/`, `presentation/zona/` |
+| **MVI en pantallas** | Media (P2) | Unificar todos los ViewModels bajo MVI de estado único (`UiState` + `UiEvent`, sin `Channel`), logging con `Timber`, composables stateless y `@Preview` en `TaskTallyTheme`. | `presentation/` |
 | **Pruebas** | Media (P2) | Solo existen 4 tests de repositorios; faltan tests de `AuthInterceptor`, `TokenAuthenticator`, `RemoteDataSource`, `UseCases` y `ViewModels`. | `app/src/test/java/edu/ucne/tasktally/` |
 
 ---
@@ -130,28 +130,18 @@ flowchart LR
 
 ---
 
-## Fase 5 — Migración incremental a MVI completo en pantallas legacy (P2)
+## Fase 5 — Unificación MVI de estado único en todas las pantallas (P2)
 
-**Objetivo:** llevar el resto de flujos al estándar ya establecido en `GemaTareas` y `GemaTienda` (`UiState` sin eventos efímeros, `UiEvent`, `UiEffect` por `Channel`, composable stateful + stateless y `@Preview` en `TaskTallyTheme`), en **un PR por flujo**:
+**Objetivo:** alinear todos los flujos al estándar MVI de estado único (`StateFlow<XxxUiState>` sin `Channel` ni `*UiEffect`, `onEvent` único, consumo explícito con `UserMessageShown`/`NavigationHandled`, `Timber`, composable stateful + stateless y `@Preview` en `TaskTallyTheme`):
 
-1. **PR 5.1 — Flujo `auth/`** ([LoginScreen.kt](../app/src/main/java/edu/ucne/tasktally/presentation/auth/LoginScreen.kt), [LoginViewModel.kt](../app/src/main/java/edu/ucne/tasktally/presentation/auth/LoginViewModel.kt), [RegisterScreen.kt](../app/src/main/java/edu/ucne/tasktally/presentation/auth/RegisterScreen.kt), [RegisterViewModel.kt](../app/src/main/java/edu/ucne/tasktally/presentation/auth/RegisterViewModel.kt)):
-   - Extraer `LoginUiState`, `LoginUiEvent`, `LoginUiEffect` y `RegisterUiState`, `RegisterUiEvent`, `RegisterUiEffect`.
-   - Resolver `// TODO Manejar ERRORESSSS` en [LoginScreen.kt](../app/src/main/java/edu/ucne/tasktally/presentation/auth/LoginScreen.kt) mediante `SnackbarHost` + `UiEffect.ShowError`.
-   - Separar `LoginContent` stateless y agregar `@Preview` en `RegisterScreen` envuelto en `TaskTallyTheme`.
-2. **PR 5.2 — Flujo `zona/`** (`ZonaScreen`/`ZonaViewModel` y `ZoneAccessScreen`/`ZoneAccessViewModel`):
-   - Migrar mensajes/errores y redirección de acceso a `UiEffect` por `Channel`.
-   - Separar composable stateless en `ZoneAccessScreen` y añadir `@Preview` en ambas pantallas.
-3. **PR 5.3 — Flujo `mentor/tareas/`** (`CreateTarea` y `ListTarea`):
-   - Migrar `error`, `message` y `navigateBack` de `UiState` a `UiEffect` (`ShowError`, `ShowMessage`, `NavigateBack`) eliminando `onNavigationHandled()` y `onMessageShown()`.
-   - Añadir `Timber.e` en los `catch` y revisar los `TODO` de campos `repetir`/`dias` en [TareaViewModel.kt](../app/src/main/java/edu/ucne/tasktally/presentation/mentor/tareas/TareaViewModel.kt).
-4. **PR 5.4 — Flujo `mentor/recompensas/`** (`CreateRecompensa` y `ListRecompensa`):
-   - Migrar `error`, `message` y `navigateBack` de `UiState` a `UiEffect` y añadir `Timber.e`.
-5. **PR 5.5 — Flujo `mentor/perfil/` y pulido de `@Preview`**:
-   - Introducir `PerfilUiEvent` / `PerfilUiEffect` en `PerfilViewModel`.
-   - Envolver en `TaskTallyTheme` el preview de [GemaTareasScreen.kt](../app/src/main/java/edu/ucne/tasktally/presentation/gema/tareas/GemaTareasScreen.kt) y reemplazar `TaskTallyAppPreview` si depende de `hiltViewModel()`.
+1. **Flujos `gema/`** (`GemaTareas` y `GemaTienda`): mover mensajes de error/éxito a `UiState` (retirando `Channel` y `*UiEffect`) y limpiar vía evento `UserMessageShown`.
+2. **Flujo `auth/`** (`Login` y `Register`): `UiState` + `UiEvent`, resolver manejo de errores con `SnackbarHost`, separar `LoginContent`/`RegisterContent` stateless y añadir `@Preview` en `TaskTallyTheme`.
+3. **Flujo `zona/`** (`Zona` y `ZoneAccess`): `UiState` + `UiEvent`, `Timber`, separar `ZonaContent`/`ZoneAccessContent` stateless y añadir `@Preview` en `TaskTallyTheme`.
+4. **Flujos `mentor/`** (`CreateTarea`, `ListTarea`, `CreateRecompensa`, `ListRecompensa`, `Perfil`): unificar `onEvent`, `SnackbarHost` sin ocultar datos locales ante fallo remoto, `Timber`, desacoplar `PerfilViewModel` hacia `GetCurrentUserUseCase` y pulir `@Preview`.
 
 ### Criterios de aceptación
-- Cada pantalla migrada cumple: `UiState` libre de flags efímeros, `UiEffect` con `Channel(Channel.BUFFERED).receiveAsFlow()`, composable stateless con al menos un `@Preview` en `TaskTallyTheme` y logging de errores vía `Timber`.
+- Cero usos de `Channel` o `*UiEffect` en `presentation/`.
+- Todos los ViewModels exponen `StateFlow<XxxUiState>` con `onEvent(...)` y `Timber`, y cada pantalla cuenta con composable stateless y `@Preview` en `TaskTallyTheme`.
 
 ---
 

@@ -10,4 +10,5 @@ sealed interface ZonaUiEvent {
     data object ShowJoinCodeDialog : ZonaUiEvent
     data object HideJoinCodeDialog : ZonaUiEvent
     data object Refresh : ZonaUiEvent
+    data object UserMessageShown : ZonaUiEvent
 }

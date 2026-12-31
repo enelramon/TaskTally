@@ -6,5 +6,7 @@ data class RegisterUiState(
     val confirmPassword: String = "",
     val email: String = "",
     val role: String = "",
-    val isLoading: Boolean = false
+    val isLoading: Boolean = false,
+    val userMessage: String? = null,
+    val registrationSuccess: Boolean = false
 )

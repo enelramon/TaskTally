@@ -8,4 +8,5 @@ sealed interface GemaTiendaUiEvent {
     data class ShowCanjearConfirmation(val recompensa: RecompensaGema) : GemaTiendaUiEvent
     data object ConfirmCanjear : GemaTiendaUiEvent
     data object DismissCanjearConfirmation : GemaTiendaUiEvent
+    data object UserMessageShown : GemaTiendaUiEvent
 }

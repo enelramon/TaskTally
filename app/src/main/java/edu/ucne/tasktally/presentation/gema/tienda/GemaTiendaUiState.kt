@@ -9,8 +9,8 @@ data class GemaTiendaUiState(
     val zoneId: Int = 0,
     val gemaName: String = "Gema",
     val puntosDisponibles: Int = 0,
-
     val processingRecompensaId: String? = null,
     val recompensaToCanjear: RecompensaGema? = null,
-    val showConfirmDialog: Boolean = false
+    val showConfirmDialog: Boolean = false,
+    val userMessage: String? = null
 )

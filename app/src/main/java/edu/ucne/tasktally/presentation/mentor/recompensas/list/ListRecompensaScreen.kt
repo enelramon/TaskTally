@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -32,24 +33,26 @@ fun ListRecompensaScreen(
     onNavigateToEdit: (String) -> Unit = {}
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(state.userMessage) {
+        state.userMessage?.let { message ->
+            snackbarHostState.showSnackbar(message)
+            viewModel.onEvent(ListRecompensaUiEvent.UserMessageShown)
+        }
+    }
 
     LaunchedEffect(state.navigateToCreate) {
         if (state.navigateToCreate) {
-            viewModel.onNavigationHandled()
+            viewModel.onEvent(ListRecompensaUiEvent.NavigationHandled)
             onNavigateToCreate()
         }
     }
 
-    LaunchedEffect(state.navigateToEdit) {
-        state.navigateToEdit?.let { recompensa ->
-            viewModel.onNavigationHandled()
-            onNavigateToEdit(recompensa.recompensaId)
-        }
-    }
-
-    state.message?.let { message ->
-        LaunchedEffect(message) {
-            viewModel.onMessageShown()
+    LaunchedEffect(state.navigateToEditId) {
+        state.navigateToEditId?.let { recompensaId ->
+            viewModel.onEvent(ListRecompensaUiEvent.NavigationHandled)
+            onNavigateToEdit(recompensaId)
         }
     }
 
@@ -62,24 +65,29 @@ fun ListRecompensaScreen(
         )
     }
 
-    ListRecompensaBody(
-        state = state,
-        onEvent = viewModel::onEvent
-    )
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) }
+    ) { innerPadding ->
+        ListRecompensaBody(
+            state = state,
+            onEvent = viewModel::onEvent,
+            modifier = Modifier.padding(innerPadding)
+        )
+    }
 }
 
 @Composable
 fun ListRecompensaBody(
     state: ListRecompensaUiState,
-    onEvent: (ListRecompensaUiEvent) -> Unit
+    onEvent: (ListRecompensaUiEvent) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -113,13 +121,6 @@ fun ListRecompensaBody(
                     ) {
                         CircularProgressIndicator()
                     }
-                }
-
-                state.error != null -> {
-                    ErrorContent(
-                        error = state.error,
-                        onRetry = { onEvent(ListRecompensaUiEvent.Load) }
-                    )
                 }
 
                 state.recompensas.isEmpty() -> {
@@ -202,33 +203,6 @@ private fun EmptyContent() {
                 fontSize = 14.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
             )
-        }
-    }
-}
-
-@Composable
-private fun ErrorContent(
-    error: String,
-    onRetry: () -> Unit
-) {
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(24.dp)
-        ) {
-            Text(
-                text = error,
-                fontSize = 16.sp,
-                color = MaterialTheme.colorScheme.error,
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            Button(onClick = onRetry) {
-                Text("Reintentar")
-            }
         }
     }
 }

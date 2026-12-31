@@ -11,6 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -31,24 +32,26 @@ fun ListTareaScreen(
     onNavigateToEdit: (String) -> Unit = {}
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(state.userMessage) {
+        state.userMessage?.let { message ->
+            snackbarHostState.showSnackbar(message)
+            viewModel.onEvent(ListTareaUiEvent.UserMessageShown)
+        }
+    }
 
     LaunchedEffect(state.navigateToCreate) {
         if (state.navigateToCreate) {
-            viewModel.onNavigationHandled()
+            viewModel.onEvent(ListTareaUiEvent.NavigationHandled)
             onNavigateToCreate()
         }
     }
 
-    LaunchedEffect(state.navigateToEdit) {
-        state.navigateToEdit?.let { tarea ->
-            viewModel.onNavigationHandled()
-            onNavigateToEdit(tarea.tareaId)
-        }
-    }
-
-    state.message?.let { message ->
-        LaunchedEffect(message) {
-            viewModel.onMessageShown()
+    LaunchedEffect(state.navigateToEditId) {
+        state.navigateToEditId?.let { tareaId ->
+            viewModel.onEvent(ListTareaUiEvent.NavigationHandled)
+            onNavigateToEdit(tareaId)
         }
     }
 
@@ -61,24 +64,29 @@ fun ListTareaScreen(
         )
     }
 
-    ListTareaBody(
-        state = state,
-        onEvent = viewModel::onEvent
-    )
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) }
+    ) { innerPadding ->
+        ListTareaBody(
+            state = state,
+            onEvent = viewModel::onEvent,
+            modifier = Modifier.padding(innerPadding)
+        )
+    }
 }
 
 @Composable
 fun ListTareaBody(
     state: ListTareaUiState,
-    onEvent: (ListTareaUiEvent) -> Unit
+    onEvent: (ListTareaUiEvent) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -112,13 +120,6 @@ fun ListTareaBody(
                     ) {
                         CircularProgressIndicator()
                     }
-                }
-
-                state.error != null -> {
-                    ErrorContent(
-                        error = state.error,
-                        onRetry = { onEvent(ListTareaUiEvent.Load) }
-                    )
                 }
 
                 state.tareas.isEmpty() -> {
@@ -199,33 +200,6 @@ private fun EmptyContent() {
                 fontSize = 14.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
             )
-        }
-    }
-}
-
-@Composable
-private fun ErrorContent(
-    error: String,
-    onRetry: () -> Unit
-) {
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(24.dp)
-        ) {
-            Text(
-                text = error,
-                fontSize = 16.sp,
-                color = MaterialTheme.colorScheme.error,
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            Button(onClick = onRetry) {
-                Text("Reintentar")
-            }
         }
     }
 }
