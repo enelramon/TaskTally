@@ -5,7 +5,7 @@ import java.util.UUID
 data class Mentor(
     val mentorId: String = UUID.randomUUID().toString(),
     val remoteId: Int? = null,
-    val userId: Int? = null,
+    val userId: String? = null,
     val nombre: String,
     val apellido: String,
     val fechaNacimiento: String,

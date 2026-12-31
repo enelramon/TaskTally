@@ -425,7 +425,7 @@ class MentorRepositoryImplTest {
         val result = repository.getZoneInfo(mentorId, zoneId)
 
         // Then
-        assertEquals(zoneId, result.zonaId)
+        assertEquals(zoneId.toString(), result.zonaId)
         assertEquals("", result.nombre)
         assertEquals("", result.joinCode)
     }

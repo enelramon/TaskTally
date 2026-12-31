@@ -37,7 +37,7 @@ class DomainUseCasesValidationTest {
     fun `registerUseCase valida email sin depender de Android Patterns`() = runTest {
         val repo = mockk<AuthRepository>()
         coEvery { repo.register(any(), any(), any(), any()) } returns Resource.Success(
-            RegisterResult(message = "ok", userId = 1, role = "mentor")
+            RegisterResult(message = "ok", userId = "1", role = "mentor")
         )
         val useCase = RegisterUseCase(repo)
 

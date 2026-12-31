@@ -109,7 +109,7 @@ class MentorRepositoryImpl @Inject constructor(
     override suspend fun getZoneInfo(mentorId: Int, zoneId: Int): Zona {
         return remoteDataSource.obtenerMentorInfoZona(mentorId, zoneId).fold(
             onSuccess = { zoneInfo ->
-                val zona = zoneInfo.toZonaDomain().copy(zonaId = zoneId)
+                val zona = zoneInfo.toZonaDomain().copy(zonaId = zoneId.toString())
                 zonaDao.upsert(zona.toEntity())
                 zona
             },
@@ -119,7 +119,7 @@ class MentorRepositoryImpl @Inject constructor(
 
     private suspend fun getLocalZoneInfo(zoneId: Int): Zona {
         return zonaDao.getById(zoneId)?.toDomain() ?: Zona(
-            zonaId = zoneId,
+            zonaId = zoneId.toString(),
             nombre = "",
             joinCode = "",
             mentorId = "",

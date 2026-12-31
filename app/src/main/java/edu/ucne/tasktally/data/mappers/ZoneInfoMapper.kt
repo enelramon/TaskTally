@@ -8,7 +8,7 @@ import edu.ucne.tasktally.domain.models.Zona
 
 fun ZoneInfoMentorResponse.toZonaDomain(): Zona {
     return Zona(
-        zonaId = zoneId,
+        zonaId = zoneId.toString(),
         nombre = zoneName,
         joinCode = joinCode,
         mentorId = "",
@@ -18,7 +18,7 @@ fun ZoneInfoMentorResponse.toZonaDomain(): Zona {
 
 fun ZoneInfoGemaResponse.toZonaDomain(): Zona {
     return Zona(
-        zonaId = zoneId,
+        zonaId = zoneId.toString(),
         nombre = zoneName,
         joinCode = "",
         mentorId = "",

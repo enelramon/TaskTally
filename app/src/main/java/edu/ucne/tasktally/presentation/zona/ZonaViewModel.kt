@@ -84,7 +84,7 @@ class ZonaViewModel @Inject constructor(
                 }
 
                 val userData = getCurrentUserUseCase().first()
-                val zoneId = userData.zoneId
+                val zoneId = userData.zoneId?.toIntOrNull()
 
                 if (zoneId == null || zoneId <= 0) {
                     _state.update { it.copy(isLoading = false, userMessage = "No tienes una zona asignada") }
@@ -107,7 +107,7 @@ class ZonaViewModel @Inject constructor(
                 }
 
                 val userData = getCurrentUserUseCase().first()
-                val zoneId = userData.zoneId
+                val zoneId = userData.zoneId?.toIntOrNull()
 
                 if (zoneId == null || zoneId <= 0) {
                     _state.update { it.copy(isLoading = false, userMessage = "No tienes una zona asignada") }
@@ -138,7 +138,7 @@ class ZonaViewModel @Inject constructor(
         val currentState = _state.value
         val zona = currentState.zona
         val newName = currentState.zonaName.trim()
-        val zoneId = zona?.zonaId
+        val zoneId = zona?.zonaId?.toIntOrNull()
 
         if (zona == null || newName.isEmpty() || zoneId == null) {
             _state.update { it.copy(userMessage = "Nombre de zona no válido") }
@@ -174,8 +174,9 @@ class ZonaViewModel @Inject constructor(
         val currentState = _state.value
         val zona = currentState.zona
         val mentorId = currentState.currentUserId?.toIntOrNull()
+        val zonaIdInt = zona?.zonaId?.toIntOrNull()
 
-        if (zona == null || mentorId == null || zona.zonaId == 0) {
+        if (zona == null || mentorId == null || zonaIdInt == null || zonaIdInt == 0) {
             _state.update { it.copy(userMessage = "No hay zona disponible") }
             return@launch
         }
@@ -183,7 +184,7 @@ class ZonaViewModel @Inject constructor(
         _state.update { it.copy(isLoading = true) }
 
         try {
-            when (val result = updateZoneCodeUseCase(zona.zonaId, mentorId)) {
+            when (val result = updateZoneCodeUseCase(zonaIdInt, mentorId)) {
                 is Resource.Success -> {
                     loadZona(currentState.currentUserId, currentState.isMentor)
                     _state.update {

@@ -38,7 +38,7 @@ class GemaTareasViewModel @Inject constructor(
     private fun loadCurrentUser() {
         viewModelScope.launch {
             getCurrentUserUseCase().collect { userData ->
-                val gemaId = userData.gemaId
+                val gemaId = userData.gemaId?.toIntOrNull()
                 if (gemaId != null && gemaId != _uiState.value.gemaId) {
                     _uiState.update { it.copy(gemaId = gemaId) }
                     loadTareasFromRemote()

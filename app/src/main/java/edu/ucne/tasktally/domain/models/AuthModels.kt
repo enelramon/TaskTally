@@ -2,16 +2,16 @@ package edu.ucne.tasktally.domain.models
 
 data class LoginResult(
     val message: String? = null,
-    val userId: Int,
+    val userId: String,
     val username: String,
     val role: String? = null
 )
 
 data class RegisterResult(
     val message: String? = null,
-    val userId: Int? = null,
+    val userId: String? = null,
     val role: String? = null,
-    val zoneId: Int? = null,
+    val zoneId: String? = null,
     val zoneName: String? = null,
     val joinCode: String? = null
 )

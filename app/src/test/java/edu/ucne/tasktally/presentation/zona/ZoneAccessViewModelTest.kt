@@ -29,12 +29,12 @@ class ZoneAccessViewModelTest {
     private lateinit var getCurrentUserUseCase: GetCurrentUserUseCase
 
     private val gemaUser = UserData(
-        userId = 2,
+        userId = "2",
         username = "Sofia",
         email = null,
         role = "gema",
         mentorId = null,
-        gemaId = 15,
+        gemaId = "15",
         zoneId = null,
         puntosTotales = null,
         puntosDisponibles = 0,
@@ -52,7 +52,7 @@ class ZoneAccessViewModelTest {
     fun `onZoneCodeChange normaliza a mayusculas y joinZone exitoso activa hasZoneAccess`() = runTest {
         every { joinZoneUseCase(15, "FAM123") } returns flowOf(
             Resource.Loading(),
-            Resource.Success(JoinZoneResult(zoneId = 9, zoneName = "Familia Sol"))
+            Resource.Success(JoinZoneResult(zoneId = "9", zoneName = "Familia Sol"))
         )
 
         val vm = ZoneAccessViewModel(joinZoneUseCase, getCurrentUserUseCase)

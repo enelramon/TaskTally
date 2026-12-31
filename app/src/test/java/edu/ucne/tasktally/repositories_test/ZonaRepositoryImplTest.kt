@@ -159,7 +159,7 @@ class ZonaRepositoryImplTest {
     fun `upsert guarda zona y retorna id`() = runTest {
         // Given
         val zona = Zona(
-            zonaId = 1,
+            zonaId = "1",
             nombre = "Nueva Zona",
             joinCode = "NEW123",
             mentorId = "1",
@@ -180,7 +180,7 @@ class ZonaRepositoryImplTest {
     fun `delete elimina zona correctamente`() = runTest {
         // Given
         val zona = Zona(
-            zonaId = 1,
+            zonaId = "1",
             nombre = "Zona a eliminar",
             joinCode = "DEL123",
             mentorId = "1",

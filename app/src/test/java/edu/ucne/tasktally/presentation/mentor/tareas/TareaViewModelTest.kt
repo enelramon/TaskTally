@@ -40,13 +40,13 @@ class TareaViewModelTest {
     private lateinit var triggerSyncUseCase: TriggerSyncUseCase
 
     private val mentorUser = UserData(
-        userId = 1,
+        userId = "1",
         username = "Esthiber",
         email = "mentor@test.com",
         role = "mentor",
-        mentorId = 3,
+        mentorId = "3",
         gemaId = null,
-        zoneId = 1,
+        zoneId = "1",
         puntosTotales = null,
         puntosDisponibles = null,
         puntosGastados = null

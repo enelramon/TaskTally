@@ -49,7 +49,7 @@ class AuthRepositoryImpl @Inject constructor(
                         Resource.Success(
                             LoginResult(
                                 message = loginResponse.message,
-                                userId = loginResponse.user.userId,
+                                userId = loginResponse.user.userId.toString(),
                                 username = loginResponse.user.userName,
                                 role = loginResponse.user.role
                             )
@@ -77,9 +77,9 @@ class AuthRepositoryImpl @Inject constructor(
                     Resource.Success(
                         RegisterResult(
                             message = registerResponse.message,
-                            userId = registerResponse.userId,
+                            userId = registerResponse.userId?.toString(),
                             role = registerResponse.role,
-                            zoneId = registerResponse.zoneId,
+                            zoneId = registerResponse.zoneId?.toString(),
                             zoneName = registerResponse.zoneName,
                             joinCode = registerResponse.joinCode
                         )
@@ -164,13 +164,13 @@ class AuthRepositoryImpl @Inject constructor(
             }
         ) { userBasic, userRole, puntos ->
             UserData(
-                userId = userBasic.first,
+                userId = userBasic.first?.toString(),
                 username = userBasic.second,
                 email = userBasic.third,
                 role = userRole[0] as String?,
-                mentorId = userRole[1] as Int?,
-                gemaId = userRole[2] as Int?,
-                zoneId = userRole[3] as Int?,
+                mentorId = (userRole[1] as Int?)?.toString(),
+                gemaId = (userRole[2] as Int?)?.toString(),
+                zoneId = (userRole[3] as Int?)?.toString(),
                 puntosTotales = null,
                 puntosDisponibles = puntos[0] as Int?,
                 puntosGastados = puntos[1] as Int?

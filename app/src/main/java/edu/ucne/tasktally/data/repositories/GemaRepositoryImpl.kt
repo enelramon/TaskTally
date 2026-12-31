@@ -158,7 +158,7 @@ class GemaRepositoryImpl @Inject constructor(
 
     private suspend fun getLocalZoneInfo(zoneId: Int): Zona {
         return zonaDao.getById(zoneId)?.toDomain() ?: Zona(
-            zonaId = 0,
+            zonaId = "0",
             nombre = "",
             joinCode = "",
             mentorId = "",

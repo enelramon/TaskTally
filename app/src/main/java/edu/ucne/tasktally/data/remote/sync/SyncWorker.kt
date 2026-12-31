@@ -25,9 +25,9 @@ class SyncWorker @AssistedInject constructor(
         return try {
             // userData
             val userData = authRepository.getCurrentUser().first()
-            val zoneId = userData.zoneId ?: 0;
-            val mentorId = userData.mentorId ?: 0;
-            val gemaId = userData.gemaId ?: 0;
+            val zoneId = userData.zoneId?.toIntOrNull() ?: 0;
+            val mentorId = userData.mentorId?.toIntOrNull() ?: 0;
+            val gemaId = userData.gemaId?.toIntOrNull() ?: 0;
 
 
             //region Sincronizar Mentor

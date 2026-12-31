@@ -74,7 +74,7 @@ class ListRecompensaViewModel @Inject constructor(
 
             try {
                 val userData = getCurrentUserUseCase().first()
-                val mentorId = userData.mentorId
+                val mentorId = userData.mentorId?.toIntOrNull()
 
                 if (mentorId == null) {
                     _state.update {

@@ -45,7 +45,7 @@ class LoginViewModel @Inject constructor(
                 if (loggedIn) {
                     getCurrentUserUseCase().collectLatest { userData ->
                         val userUiState = UserUiState(
-                            userId = userData.userId ?: 0,
+                            userId = userData.userId ?: "",
                             username = userData.username ?: "",
                             email = userData.email ?: "",
                             role = userData.role ?: "",
@@ -56,7 +56,10 @@ class LoginViewModel @Inject constructor(
                         _uiState.update { it.copy(currentUser = userUiState) }
 
                         if (userUiState.role == "gema" && userUiState.gemaId != null) {
-                            checkZoneAccess(userUiState.gemaId, userData.zoneId ?: 0)
+                            checkZoneAccess(
+                                userUiState.gemaId.toIntOrNull() ?: 0,
+                                userData.zoneId?.toIntOrNull() ?: 0
+                            )
                         } else {
                             _uiState.update { it.copy(hasZoneAccess = true) }
                         }
@@ -153,9 +156,9 @@ class LoginViewModel @Inject constructor(
                 val currentUser = _uiState.value.currentUser
                 if (currentUser?.role == "gema" && currentUser.gemaId != null) {
                     val userData = getCurrentUserUseCase().first()
-                    val zoneId = userData.zoneId
+                    val zoneId = userData.zoneId?.toIntOrNull()
                     if (zoneId != null && zoneId > 0) {
-                        checkZoneAccess(currentUser.gemaId, zoneId)
+                        checkZoneAccess(currentUser.gemaId.toIntOrNull() ?: 0, zoneId)
                     }
                 }
             } catch (e: Exception) {

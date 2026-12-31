@@ -517,7 +517,7 @@ class GemaRepositoryImplTest {
         val result = repository.getZoneInfo(gemaId, zoneId)
 
         // Then
-        assertEquals(0, result.zonaId)
+        assertEquals("0", result.zonaId)
         assertEquals("", result.nombre)
         assertEquals("", result.joinCode)
     }

@@ -1,7 +1,7 @@
 package edu.ucne.tasktally.domain.models
 
 data class Zona(
-    val zonaId: Int = 0,
+    val zonaId: String = "",
     val nombre: String,
     val joinCode: String,
     val mentorId: String,

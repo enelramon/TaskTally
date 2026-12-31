@@ -86,7 +86,7 @@ idempotente para evitar cuentas huérfanas.
 
 1. El tutor crea la Gema (nombre) y pulsa "Mostrar QR".
 2. Su app crea `invitaciones/{token}`: token de 128 bits en Base64 URL-safe con
-   `SecureRandom`, `zonaId`, `gemaId` y vencimiento a 10 minutos (`Timestamp`).
+   `SecureRandom`, `zonaId`, `gemaId` y vencimiento a 15 minutos (`Timestamp`).
 3. El QR contiene un JSON compacto con `zonaId`, `gemaId` y `token`.
 4. La app de la Gema inicia sesión anónima (`signInAnonymously()`) y en un solo
    batch escribe `vinculos/{uid}`, guarda su UID en `gemas/{gemaId}.dispositivoUid`
@@ -284,7 +284,7 @@ Siguiendo el setup de FacturaGo (`firebase emulators:exec --only firestore --pro
 | Cálculo de periodos con errores de zona horaria o cambio de mes/año | Lógica pura en `domain/` con tests unitarios en bordes |
 | `clearPersistence()` en caliente tras `terminate()` rompe singleton de Hilt | No destruir el singleton en logout; cancelar listeners y hacer `waitForPendingWrites()` con timeout |
 | Cuenta de tutor huérfana si falla el batch tras `createUserWithEmailAndPassword` | Recuperación idempotente al iniciar sesión si falta `usuarios/{uid}` |
-| Alguien fotografía el QR | Un solo uso (`!existsAfter`), 10 minutos, el tutor ve si quedó vinculado |
+| Alguien fotografía el QR | Un solo uso (`!existsAfter`), 15 minutos, el tutor ve si quedó vinculado |
 | Gema sin Google Play Services | El escáner y Play Integrity no funcionarán; validar disponibilidad con aviso claro |
 | Superar la cuota gratuita | Listeners acotados por zona y periodo; alertas de uso |
 | Datos de menores | Guardar solo el nombre de la Gema y revisar la política de privacidad |

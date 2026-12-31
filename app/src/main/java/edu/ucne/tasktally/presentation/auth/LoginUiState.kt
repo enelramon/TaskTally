@@ -10,10 +10,10 @@ data class LoginUiState(
 )
 
 data class UserUiState(
-    val userId: Int,
+    val userId: String,
     val username: String,
     val email: String,
     val role: String = "",
-    val mentorId: Int? = null,
-    val gemaId: Int? = null
+    val mentorId: String? = null,
+    val gemaId: String? = null
 )

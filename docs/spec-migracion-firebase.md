@@ -58,7 +58,7 @@ Sustituir por completo el backend REST heredado (`https://tasktallyapp.runasp.ne
 #### Generación del QR (app del tutor)
 1. El tutor selecciona una Gema activa (`activo == true`) y pulsa *"Mostrar QR"*.
 2. Se genera un `token` criptográficamente seguro de **128 bits** (`SecureRandom`) codificado en **Base64 URL-safe sin padding** (22 caracteres).
-3. Se escribe `invitaciones/{token}` con `expiraEn = Timestamp(now + 10 min)` (requiere conexión; esperar confirmación del servidor antes de mostrar el QR).
+3. Se escribe `invitaciones/{token}` con `expiraEn = Timestamp(now + 15 min)` (requiere conexión; esperar confirmación del servidor antes de mostrar el QR).
 4. Se genera el bitmap del QR con `com.google.zxing:core` codificando un JSON compacto (`kotlinx.serialization`):
 
 ```json
@@ -130,7 +130,7 @@ zonas/{zonaId}
 | `token` | `string` | Sí | Token usado para la vinculación |
 | `createdAt` | `timestamp` | Sí | `== request.time` |
 
-#### `invitaciones/{token}` *(efímera, 10 minutos, un solo uso)*
+#### `invitaciones/{token}` *(efímera, 15 minutos, un solo uso)*
 | Campo | Tipo | Obligatorio | Restricción |
 |---|---|---|---|
 | `zonaId` | `string` | Sí | Zona del tutor autenticado |
