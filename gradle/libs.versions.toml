@@ -1,7 +1,7 @@
 [versions]
-agp = "8.13.1"
-kotlin = "2.0.21"
-ksp = "2.0.21-1.0.28"
+agp = "9.0.1"
+kotlin = "2.2.21"
+ksp = "2.3.6"
 
 coreKtx = "1.13.1"
 lifecycleRuntimeKtx = "2.10.0"
@@ -12,15 +12,15 @@ composeBom = "2024.08.00"
 material3Version = "1.5.0-alpha09"
 foundation = "1.9.5"
 
-navigation3 = "1.0.1"
+navigation3 = "1.2.2"
 lifecycleViewmodelNavigation3 = "2.10.0"
 kotlinxSerializationJson = "1.7.3"
 
-hilt = "2.54"
+hilt = "2.59.2"
 hiltLifecycleViewmodelCompose = "1.3.0"
 hiltWork = "1.2.0"
 
-room = "2.6.1"
+room = "2.8.4"
 work = "2.9.1"
 startup = "1.1.1"
 datastore = "1.0.0"
@@ -39,7 +39,7 @@ espressoCore = "3.6.1"
 coroutinesTest = "1.7.3"
 mockk = "1.13.8"
 archCoreTesting = "2.2.0"
-robolectric = "4.16.1"
+robolectric = "4.18.1"
 
 
 [libraries]
@@ -106,11 +106,11 @@ kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-t
 mockk = { module = "io.mockk:mockk", version.ref = "mockk" }
 androidx-arch-core-testing = { module = "androidx.arch.core:core-testing", version.ref = "archCoreTesting" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+kotlin-test-junit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
 
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
-jetbrains-kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlinx-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }

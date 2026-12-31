@@ -27,7 +27,7 @@ object DatabaseModule {
             TaskTallyDatabase::class.java,
             "TaskTally.db"
         )
-            .fallbackToDestructiveMigration()
+            .fallbackToDestructiveMigration(dropAllTables = true)
             .build()
     }
 
