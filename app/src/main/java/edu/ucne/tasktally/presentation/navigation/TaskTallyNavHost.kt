@@ -2,36 +2,42 @@ package edu.ucne.tasktally.presentation.navigation
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
-import edu.ucne.tasktally.presentation.mentor.perfil.PerfilScreen
 import edu.ucne.tasktally.presentation.auth.LoginScreen
 import edu.ucne.tasktally.presentation.auth.LoginViewModel
 import edu.ucne.tasktally.presentation.auth.RegisterScreen
 import edu.ucne.tasktally.presentation.gema.tareas.GemaTareasScreen
 import edu.ucne.tasktally.presentation.gema.tienda.GemaTiendaScreen
+import edu.ucne.tasktally.presentation.mentor.perfil.PerfilScreen
 import edu.ucne.tasktally.presentation.mentor.recompensas.CreateRecompensaScreen
 import edu.ucne.tasktally.presentation.mentor.recompensas.list.ListRecompensaScreen
 import edu.ucne.tasktally.presentation.mentor.tareas.CreateTareaScreen
 import edu.ucne.tasktally.presentation.mentor.tareas.list.ListTareaScreen
+import edu.ucne.tasktally.presentation.zona.ZonaScreen
 import edu.ucne.tasktally.presentation.zona.ZoneAccessScreen
 
 @Composable
 fun TaskTallyNavHost(
-    navHostController: NavHostController
+    navHostController: NavHostController,
+    loginViewModel: LoginViewModel = hiltViewModel()
 ) {
-    val loginViewModel: LoginViewModel = hiltViewModel()
-    val isLoggedIn by loginViewModel.isLoggedIn.collectAsState()
-    val currentUser by loginViewModel.uiState.collectAsState()
+    val isLoggedIn by loginViewModel.isLoggedIn.collectAsStateWithLifecycle()
+    val currentUser by loginViewModel.uiState.collectAsStateWithLifecycle()
+
+    val redirectClearingBackStack: (Screen) -> Unit = { destination ->
+        navHostController.navigate(destination) {
+            popUpTo(0) { inclusive = true }
+        }
+    }
 
     LaunchedEffect(isLoggedIn, currentUser.currentUser?.role, currentUser.hasZoneAccess) {
         if (isLoggedIn && currentUser.currentUser != null) {
-
             val user = currentUser.currentUser
 
             val targetDestination = when (user?.role) {
@@ -47,9 +53,7 @@ fun TaskTallyNavHost(
                 popUpTo(Screen.Login) { inclusive = true }
             }
         } else if (!isLoggedIn) {
-            navHostController.navigate(Screen.Login) {
-                popUpTo(0) { inclusive = true }
-            }
+            redirectClearingBackStack(Screen.Login)
         }
     }
 
@@ -57,7 +61,6 @@ fun TaskTallyNavHost(
         navController = navHostController,
         startDestination = Screen.Login
     ) {
-
         composable<Screen.Login> {
             LoginScreen(
                 onNavigateToRegister = {
@@ -87,8 +90,11 @@ fun TaskTallyNavHost(
 
         composable<Screen.Tienda> {
             NavigationGuard(
-                navController = navHostController,
-                requiredRole = "gema"
+                isLoggedIn = isLoggedIn,
+                userRole = currentUser.currentUser?.role,
+                hasZoneAccess = currentUser.hasZoneAccess,
+                requiredRole = "gema",
+                onRedirect = redirectClearingBackStack
             ) {
                 GemaTiendaScreen()
             }
@@ -96,8 +102,11 @@ fun TaskTallyNavHost(
 
         composable<Screen.Perfil> {
             NavigationGuard(
-                navController = navHostController,
-                requiredRole = "gema"
+                isLoggedIn = isLoggedIn,
+                userRole = currentUser.currentUser?.role,
+                hasZoneAccess = currentUser.hasZoneAccess,
+                requiredRole = "gema",
+                onRedirect = redirectClearingBackStack
             ) {
                 PerfilScreen(
                     onLogout = { loginViewModel.onLogoutClick() },
@@ -111,7 +120,7 @@ fun TaskTallyNavHost(
         composable<Screen.Zona> {
             val user = currentUser.currentUser
             if (user != null) {
-                edu.ucne.tasktally.presentation.zona.ZonaScreen(
+                ZonaScreen(
                     userId = (user.gemaId ?: user.mentorId)?.toString() ?: "",
                     isMentor = user.role == "mentor"
                 )

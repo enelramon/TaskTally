@@ -5,27 +5,26 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import edu.ucne.tasktally.presentation.auth.LoginViewModel
 import edu.ucne.tasktally.presentation.componentes.BottomNavBar.BottomNavBar
 import edu.ucne.tasktally.presentation.navigation.Screen
 import edu.ucne.tasktally.presentation.navigation.TaskTallyNavHost
-import edu.ucne.tasktally.ui.theme.TaskTallyTheme
 
 @Composable
-fun TaskTallyApp() {
+fun TaskTallyApp(
+    loginViewModel: LoginViewModel = hiltViewModel()
+) {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
 
-    val loginViewModel: LoginViewModel = hiltViewModel()
-    val currentUser by loginViewModel.uiState.collectAsState()
+    val currentUser by loginViewModel.uiState.collectAsStateWithLifecycle()
     val isMentor = currentUser.currentUser?.role == "mentor"
 
     val isAuthScreen = currentRoute == Screen.Login::class.qualifiedName ||
@@ -38,27 +37,33 @@ fun TaskTallyApp() {
             currentRoute != Screen.ListTareas::class.qualifiedName &&
             currentRoute != Screen.ListRecompensas::class.qualifiedName
 
+    val onBottomNavSelected: (Screen) -> Unit = { screen ->
+        navController.navigate(screen) {
+            popUpTo(navController.graph.startDestinationId) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         bottomBar = {
             if (showBottomBar) {
                 BottomNavBar(
-                    navController = navController,
+                    currentRoute = currentRoute,
+                    onNavigate = onBottomNavSelected,
                     isMentor = isMentor
                 )
             }
         }
     ) { innerPadding ->
         Box(modifier = Modifier.padding(innerPadding)) {
-            TaskTallyNavHost(navHostController = navController)
+            TaskTallyNavHost(
+                navHostController = navController,
+                loginViewModel = loginViewModel
+            )
         }
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-fun TaskTallyAppPreview() {
-    TaskTallyTheme {
-        TaskTallyApp()
     }
 }
