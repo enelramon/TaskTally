@@ -1,6 +1,9 @@
 # Plan de Remediación — TaskTally (`android-kotlin-dev.md`)
 
-Auditoría del código fuente actual de **TaskTally** frente a las reglas de [android-kotlin-dev.md](../android-kotlin-dev.md) y hoja de ruta incremental por fases (PRs pequeños e independientes hacia `master`).
+> [!NOTE]
+> **Estado: Completado (100%).** Todas las fases (1 a 6, incluida la migración opcional a Jetpack Navigation 3 y la unificación a MVI de estado único sin `Channel`) fueron implementadas, validadas y fusionadas en `master`.
+
+Auditoría del código fuente de **TaskTally** frente a las reglas de [android-kotlin-dev.md](../android-kotlin-dev.md) y hoja de ruta ejecutada por fases hacia `master`.
 
 > [!IMPORTANT]
 > **Lo que ya está bien encaminado (mantener):**
@@ -156,7 +159,7 @@ flowchart LR
    - `RemoteDataSourceTest`: verificar manejo de 2xx con body nulo, HTTP 4xx/5xx e `IOException`.
 2. **Dominio y ViewModels:**
    - Tests de `CanjearRecompensaUseCase` (saldo insuficiente, recompensa ya canjeada, canje válido).
-   - Tests de `GemaTareasViewModel` y `GemaTiendaViewModel` (emisión de `UiEffect` ante error, actualización de `UiState` y llamada a `TriggerSyncUseCase`).
+   - Tests de `GemaTareasViewModel` y `GemaTiendaViewModel` (exposición de `userMessage` en `UiState`, limpieza vía `UserMessageShown`, actualización de estado y llamada a `TriggerSyncUseCase`).
    - Tests de `LoginViewModel` y `TareaViewModel` tras su migración a MVI.
 
 ### Validación obligatoria por cada PR
@@ -169,4 +172,4 @@ flowchart LR
 
 ## Nota sobre Navigation 3
 
-Se recomienda completar primero las Fases 1–3 y 4.1–4.2 sobre `navigation-compose` actual y dejar la migración a **Navigation 3** (Fase 4.3) como un PR independiente para aislar riesgos de cambio de librería de las mejoras de calidad y estabilidad.
+Las Fases 1–3 y 4.1–4.2 se completaron primero sobre `navigation-compose`, y posteriormente la **Fase 4.3 (migración a Navigation 3)** se ejecutó y fusionó en un PR independiente (`PR #7`).

@@ -1,5 +1,6 @@
 package edu.ucne.tasktally.presentation.zona
 
+import android.content.ClipData
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -13,8 +14,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.toClipEntry
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -23,6 +24,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import edu.ucne.tasktally.domain.models.Gema
 import edu.ucne.tasktally.domain.models.Zona
 import edu.ucne.tasktally.ui.theme.TaskTallyTheme
+import kotlinx.coroutines.launch
 
 @Composable
 fun ZonaScreen(
@@ -408,7 +410,8 @@ private fun JoinCodeDialog(
     onDismiss: () -> Unit,
     onGenerateNew: () -> Unit
 ) {
-    val clipboardManager = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val coroutineScope = rememberCoroutineScope()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -440,7 +443,11 @@ private fun JoinCodeDialog(
 
                         IconButton(
                             onClick = {
-                                clipboardManager.setText(AnnotatedString(joinCode))
+                                coroutineScope.launch {
+                                    clipboard.setClipEntry(
+                                        ClipData.newPlainText("Código de zona", joinCode).toClipEntry()
+                                    )
+                                }
                             }
                         ) {
                             Icon(
