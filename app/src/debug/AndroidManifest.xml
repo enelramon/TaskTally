@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Manifest exclusivo de la variante `debug`.
+
+  Desactiva la recopilación automática de Crashlytics en debug desde el propio
+  manifest (antes de Application.onCreate) para no contaminar el panel con
+  errores de desarrollo. En release no existe este override, por lo que la
+  recopilación queda habilitada.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <meta-data
+            android:name="firebase_crashlytics_collection_enabled"
+            android:value="false" />
+    </application>
+</manifest>

@@ -40,11 +40,6 @@ service cloud.firestore {
         && gemaDoc(z, g).dispositivoUid == request.auth.uid
         && gemaDoc(z, g).activo == true;
     }
-    // ¿El request.auth.uid pertenece a alguna Gema vigente de la zona?
-    // Se usa solo en lecturas de colección (no en batches con presupuesto).
-    function esMiembroDeZona(z) {
-      return esTutorDeZona(z) || isGema();
-    }
 
     // ---------------------------------------------------------------------
     // Helpers de validación de esquema
@@ -188,7 +183,7 @@ service cloud.firestore {
         // La Gema solo cambia su propio doc en tres escenarios disjuntos.
         allow update: if isGema()
           && (
-            vinculoPorQr(z, g)
+            vinculoPorQr()
             || completarTarea(z, g)
             || canjearRecompensa(z, g)
           );
@@ -218,10 +213,11 @@ service cloud.firestore {
 
         // La Gema crea/actualiza su ejecución (iniciar o completar).
         // La integridad de puntos la valida el update de gemas/{g} con getAfter().
-        allow create: if isGema() && ejecucionValida(z, null, request.resource.data, e);
+        allow create: if isGema() && ejecucionValida(z, request.resource.data, e);
         allow update: if isGema()
           && resource.data.estado != 'completada'     // 'completada' es terminal
-          && ejecucionValida(z, resource.data, request.resource.data, e);
+          && ejecucionCamposInmutables(resource.data, request.resource.data)
+          && ejecucionValida(z, request.resource.data, e);
         allow delete: if false;
       }
 
@@ -306,8 +302,8 @@ service cloud.firestore {
                   : (periodo <= hoyUtc() + 1 && periodo >= hoyUtc() - 7)));
     }
 
-    // ejecuciones: la Gema inicia o completa. `prev` es null en create.
-    function ejecucionValida(z, prev, data, ejecucionId) {
+    // ejecuciones: la Gema inicia o completa.
+    function ejecucionValida(z, data, ejecucionId) {
       return data.keys().hasOnly(['tareaId', 'periodo', 'gemaId', 'estado', 'puntos', 'updatedAt'])
         && data.tareaId is string
         && data.periodo is int
@@ -325,9 +321,14 @@ service cloud.firestore {
             data.periodo)
         // el id de ejecución corresponde al alcance de la tarea
         && ejecucionIdValido(z, data, ejecucionId)
-        // en update, no se cambian tareaId/periodo/gemaId
-        && (prev == null || (data.tareaId == prev.tareaId && data.periodo == prev.periodo && data.gemaId == prev.gemaId))
         && data.updatedAt == request.time;
+    }
+
+    // en update de ejecuciones, no se cambian tareaId/periodo/gemaId.
+    function ejecucionCamposInmutables(prev, next) {
+      return next.tareaId == prev.tareaId
+        && next.periodo == prev.periodo
+        && next.gemaId == prev.gemaId;
     }
 
     // El id debe ser "${tareaId}_${periodo}_${gemaId}" (cada_gema)
@@ -343,7 +344,7 @@ service cloud.firestore {
     // =====================================================================
 
     // 1) Vínculo por QR: solo cambia dispositivoUid, de una Gema activa.
-    function vinculoPorQr(z, g) {
+    function vinculoPorQr() {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['dispositivoUid', 'updatedAt'])
         && resource.data.activo == true
         && request.resource.data.dispositivoUid == request.auth.uid
