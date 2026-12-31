@@ -1,0 +1,37 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "ejecuciones",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "periodo", "order": "ASCENDING" },
+        { "fieldPath": "gemaId", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "canjes",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "gemaId", "order": "ASCENDING" },
+        { "fieldPath": "fecha", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "tareas",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "activa", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "recompensas",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "disponible", "order": "ASCENDING" },
+        { "fieldPath": "precio", "order": "ASCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

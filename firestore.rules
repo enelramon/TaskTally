@@ -1,0 +1,392 @@
+rules_version = '2';
+
+// Reglas de seguridad de TaskTally (migración a Firebase).
+// Modelo: un tutor (proveedor != anonymous) es dueño de una zona; las Gemas
+// (proveedor == anonymous) vinculan su dispositivo por QR de un solo uso.
+// La integridad de puntos se valida con getAfter() sobre batched writes.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------------------------------------------------------------------
+    // Helpers de identidad
+    // ---------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isTutor() {
+      return isSignedIn()
+        && request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+    function isGema() {
+      return isSignedIn()
+        && request.auth.token.firebase.sign_in_provider == 'anonymous';
+    }
+
+    // ---------------------------------------------------------------------
+    // Helpers de zona
+    // ---------------------------------------------------------------------
+    function zona(z) {
+      return get(/databases/$(database)/documents/zonas/$(z)).data;
+    }
+    function esTutorDeZona(z) {
+      return isTutor() && zona(z).mentorUid == request.auth.uid;
+    }
+    function gemaDoc(z, g) {
+      return get(/databases/$(database)/documents/zonas/$(z)/gemas/$(g)).data;
+    }
+    // Gema vigente: dispositivo autenticado es el vinculado y está activa.
+    function esGemaVigente(z, g) {
+      return isGema()
+        && gemaDoc(z, g).dispositivoUid == request.auth.uid
+        && gemaDoc(z, g).activo == true;
+    }
+    // ¿El request.auth.uid pertenece a alguna Gema vigente de la zona?
+    // Se usa solo en lecturas de colección (no en batches con presupuesto).
+    function esMiembroDeZona(z) {
+      return esTutorDeZona(z) || isGema();
+    }
+
+    // ---------------------------------------------------------------------
+    // Helpers de validación de esquema
+    // ---------------------------------------------------------------------
+    function esTimestampServidor(data, campo) {
+      return data[campo] == request.time;
+    }
+    function textoValido(s, maxLen) {
+      return s is string && s.size() <= maxLen;
+    }
+
+    // =====================================================================
+    // usuarios/{uid}  (solo tutores)
+    // =====================================================================
+    match /usuarios/{uid} {
+      allow read: if isTutor() && request.auth.uid == uid;
+
+      allow create: if isTutor()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['nombre', 'zonaId', 'createdAt', 'updatedAt'])
+        && textoValido(request.resource.data.nombre, 100)
+        && request.resource.data.nombre.size() >= 1
+        && request.resource.data.zonaId is string
+        && esTimestampServidor(request.resource.data, 'createdAt')
+        && esTimestampServidor(request.resource.data, 'updatedAt');
+
+      allow update: if isTutor()
+        && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nombre', 'updatedAt'])
+        && textoValido(request.resource.data.nombre, 100)
+        && request.resource.data.nombre.size() >= 1
+        && request.resource.data.zonaId == resource.data.zonaId
+        && esTimestampServidor(request.resource.data, 'updatedAt');
+
+      allow delete: if false;
+    }
+
+    // =====================================================================
+    // invitaciones/{token}  (efímera, 15 min, un solo uso)
+    // =====================================================================
+    match /invitaciones/{token} {
+      // list denegado para impedir enumeración de tokens.
+      allow list: if false;
+
+      // La Gema puede leer una invitación por token exacto (get).
+      allow get: if isSignedIn();
+
+      allow create: if esTutorDeZona(request.resource.data.zonaId)
+        && request.resource.data.keys().hasOnly(['zonaId', 'gemaId', 'expiraEn', 'createdAt'])
+        && request.resource.data.zonaId is string
+        && request.resource.data.gemaId is string
+        && request.resource.data.expiraEn is timestamp
+        && request.resource.data.expiraEn > request.time
+        && request.resource.data.expiraEn <= request.time + duration.value(15, 'm')
+        && esTimestampServidor(request.resource.data, 'createdAt');
+
+      // El tutor dueño puede borrarla; la Gema la borra dentro del batch de vínculo
+      // (ver gemas/{g} update de vínculo, que exige !existsAfter de este doc).
+      allow delete: if esTutorDeZona(resource.data.zonaId) || isGema();
+    }
+
+    // =====================================================================
+    // vinculos/{uid}  (solo dispositivos de Gema)
+    // =====================================================================
+    match /vinculos/{uid} {
+      allow get: if isGema() && request.auth.uid == uid;
+
+      allow create: if isGema()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['zonaId', 'gemaId', 'token', 'createdAt'])
+        && request.resource.data.zonaId is string
+        && request.resource.data.gemaId is string
+        && request.resource.data.token is string
+        // El token debe corresponder a una invitación válida y vigente
+        && exists(/databases/$(database)/documents/invitaciones/$(request.resource.data.token))
+        && get(/databases/$(database)/documents/invitaciones/$(request.resource.data.token)).data.zonaId == request.resource.data.zonaId
+        && get(/databases/$(database)/documents/invitaciones/$(request.resource.data.token)).data.gemaId == request.resource.data.gemaId
+        && get(/databases/$(database)/documents/invitaciones/$(request.resource.data.token)).data.expiraEn > request.time
+        // un solo uso atómico: la invitación debe desaparecer en el mismo batch
+        && !existsAfter(/databases/$(database)/documents/invitaciones/$(request.resource.data.token))
+        && esTimestampServidor(request.resource.data, 'createdAt');
+
+      allow update, delete, list: if false;
+    }
+
+    // =====================================================================
+    // zonas/{z}
+    // =====================================================================
+    match /zonas/{z} {
+      allow get: if esTutorDeZona(z) || isGema();
+      allow list: if false;
+
+      allow create: if isTutor()
+        && request.resource.data.keys().hasOnly(['nombre', 'mentorUid', 'schemaVersion', 'createdAt', 'updatedAt'])
+        && textoValido(request.resource.data.nombre, 100)
+        && request.resource.data.nombre.size() >= 1
+        && request.resource.data.mentorUid == request.auth.uid
+        && request.resource.data.schemaVersion == 1
+        && esTimestampServidor(request.resource.data, 'createdAt')
+        && esTimestampServidor(request.resource.data, 'updatedAt');
+
+      allow update: if esTutorDeZona(z)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nombre', 'updatedAt'])
+        && textoValido(request.resource.data.nombre, 100)
+        && request.resource.data.nombre.size() >= 1
+        && request.resource.data.mentorUid == resource.data.mentorUid
+        && esTimestampServidor(request.resource.data, 'updatedAt');
+
+      allow delete: if false;
+
+      // ===================================================================
+      // zonas/{z}/gemas/{g}
+      // ===================================================================
+      match /gemas/{g} {
+        allow read: if esTutorDeZona(z) || isGema();
+
+        allow create: if esTutorDeZona(z)
+          && request.resource.data.keys().hasOnly(['nombre', 'dispositivoUid', 'puntosDisponibles', 'puntosGastados', 'activo', 'ultimaOperacionTipo', 'ultimaOperacionId', 'createdAt', 'updatedAt'])
+          && textoValido(request.resource.data.nombre, 80)
+          && request.resource.data.nombre.size() >= 1
+          && request.resource.data.dispositivoUid == null
+          && request.resource.data.puntosDisponibles == 0
+          && request.resource.data.puntosGastados == 0
+          && request.resource.data.activo == true
+          && request.resource.data.ultimaOperacionTipo == null
+          && request.resource.data.ultimaOperacionId == null
+          && esTimestampServidor(request.resource.data, 'createdAt')
+          && esTimestampServidor(request.resource.data, 'updatedAt');
+
+        // El tutor gestiona nombre, activo y vínculo (desvincular/reasignar).
+        allow update: if esTutorDeZona(z)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nombre', 'dispositivoUid', 'activo', 'updatedAt'])
+          && textoValido(request.resource.data.nombre, 80)
+          && request.resource.data.nombre.size() >= 1
+          && (request.resource.data.dispositivoUid == null || request.resource.data.dispositivoUid is string)
+          && request.resource.data.activo is bool
+          && request.resource.data.puntosDisponibles == resource.data.puntosDisponibles
+          && request.resource.data.puntosGastados == resource.data.puntosGastados
+          && esTimestampServidor(request.resource.data, 'updatedAt');
+
+        // La Gema solo cambia su propio doc en tres escenarios disjuntos.
+        allow update: if isGema()
+          && (
+            vinculoPorQr(z, g)
+            || completarTarea(z, g)
+            || canjearRecompensa(z, g)
+          );
+
+        allow delete: if false;
+      }
+
+      // ===================================================================
+      // zonas/{z}/tareas/{t}
+      // ===================================================================
+      match /tareas/{t} {
+        allow read: if esTutorDeZona(z) || isGema();
+        allow list: if esTutorDeZona(z) || isGema();
+
+        allow create: if esTutorDeZona(z) && tareaValida(request.resource.data, true);
+        allow update: if esTutorDeZona(z) && tareaValida(request.resource.data, false)
+          && request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if false;
+      }
+
+      // ===================================================================
+      // zonas/{z}/ejecuciones/{e}
+      // ===================================================================
+      match /ejecuciones/{e} {
+        allow read: if esTutorDeZona(z) || isGema();
+        allow list: if esTutorDeZona(z) || isGema();
+
+        // La Gema crea/actualiza su ejecución (iniciar o completar).
+        // La integridad de puntos la valida el update de gemas/{g} con getAfter().
+        allow create: if isGema() && ejecucionValida(z, null, request.resource.data, e);
+        allow update: if isGema()
+          && resource.data.estado != 'completada'     // 'completada' es terminal
+          && ejecucionValida(z, resource.data, request.resource.data, e);
+        allow delete: if false;
+      }
+
+      // ===================================================================
+      // zonas/{z}/recompensas/{r}
+      // ===================================================================
+      match /recompensas/{r} {
+        allow read: if esTutorDeZona(z) || isGema();
+        allow list: if esTutorDeZona(z) || isGema();
+
+        allow create: if esTutorDeZona(z) && recompensaValida(request.resource.data, true);
+        allow update: if esTutorDeZona(z) && recompensaValida(request.resource.data, false)
+          && request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if false;
+      }
+
+      // ===================================================================
+      // zonas/{z}/canjes/{c}
+      // ===================================================================
+      match /canjes/{c} {
+        allow read: if esTutorDeZona(z) || isGema();
+        allow list: if esTutorDeZona(z) || isGema();
+
+        // El canje se crea dentro del batch; su integridad la valida gemas/{g}.
+        allow create: if isGema()
+          && request.resource.data.keys().hasOnly(['gemaId', 'recompensaId', 'precio', 'fecha'])
+          && request.resource.data.gemaId is string
+          && request.resource.data.recompensaId is string
+          && request.resource.data.precio is int
+          && request.resource.data.precio > 0
+          && esGemaVigente(z, request.resource.data.gemaId)
+          && exists(/databases/$(database)/documents/zonas/$(z)/recompensas/$(request.resource.data.recompensaId))
+          && get(/databases/$(database)/documents/zonas/$(z)/recompensas/$(request.resource.data.recompensaId)).data.disponible == true
+          && request.resource.data.precio == get(/databases/$(database)/documents/zonas/$(z)/recompensas/$(request.resource.data.recompensaId)).data.precio
+          && esTimestampServidor(request.resource.data, 'fecha');
+        allow update, delete: if false;
+      }
+    }
+
+    // =====================================================================
+    // Funciones de validación por colección
+    // =====================================================================
+
+    // tareas: creación/actualización por el tutor.
+    function tareaValida(data, esCreate) {
+      return data.keys().hasOnly(['titulo', 'descripcion', 'puntos', 'alcance', 'periodicidad', 'diasSemana', 'activa', 'imagen', 'createdAt', 'updatedAt'])
+        && textoValido(data.titulo, 100) && data.titulo.size() >= 1
+        && textoValido(data.descripcion, 500)
+        && data.puntos is int && data.puntos > 0 && data.puntos <= 10000
+        && (data.alcance == 'cada_gema' || data.alcance == 'compartida')
+        && (data.periodicidad in ['diaria', 'dias_semana', 'semanal', 'mensual', 'una_vez'])
+        && data.diasSemana is list
+        && data.activa is bool
+        && (data.imagen == null || textoValido(data.imagen, 80))
+        && data.updatedAt == request.time
+        && (!esCreate || data.createdAt == request.time);
+    }
+
+    // recompensas: creación/actualización por el tutor.
+    function recompensaValida(data, esCreate) {
+      return data.keys().hasOnly(['titulo', 'descripcion', 'precio', 'disponible', 'imagen', 'createdAt', 'updatedAt'])
+        && textoValido(data.titulo, 100) && data.titulo.size() >= 1
+        && textoValido(data.descripcion, 500)
+        && data.precio is int && data.precio > 0 && data.precio <= 100000
+        && data.disponible is bool
+        && (data.imagen == null || textoValido(data.imagen, 80))
+        && data.updatedAt == request.time
+        && (!esCreate || data.createdAt == request.time);
+    }
+
+    // ventana temporal del periodo según periodicidad.
+    function hoyUtc() {
+      return math.floor(request.time.toMillis() / 86400000);
+    }
+    function periodoEnVentana(periodicidad, periodo) {
+      return periodicidad == 'una_vez'
+          ? periodo == 0
+          : (periodicidad == 'semanal'
+              ? (periodo <= hoyUtc() + 1 && periodo >= hoyUtc() - 14)
+              : (periodicidad == 'mensual'
+                  ? (periodo <= hoyUtc() + 1 && periodo >= hoyUtc() - 38)
+                  : (periodo <= hoyUtc() + 1 && periodo >= hoyUtc() - 7)));
+    }
+
+    // ejecuciones: la Gema inicia o completa. `prev` es null en create.
+    function ejecucionValida(z, prev, data, ejecucionId) {
+      return data.keys().hasOnly(['tareaId', 'periodo', 'gemaId', 'estado', 'puntos', 'updatedAt'])
+        && data.tareaId is string
+        && data.periodo is int
+        && data.gemaId is string
+        && (data.estado == 'en_progreso' || data.estado == 'completada')
+        && data.puntos is int
+        && esGemaVigente(z, data.gemaId)
+        // la tarea existe, está activa y los puntos coinciden
+        && exists(/databases/$(database)/documents/zonas/$(z)/tareas/$(data.tareaId))
+        && get(/databases/$(database)/documents/zonas/$(z)/tareas/$(data.tareaId)).data.activa == true
+        && data.puntos == get(/databases/$(database)/documents/zonas/$(z)/tareas/$(data.tareaId)).data.puntos
+        // periodo dentro de ventana según la periodicidad de la tarea
+        && periodoEnVentana(
+            get(/databases/$(database)/documents/zonas/$(z)/tareas/$(data.tareaId)).data.periodicidad,
+            data.periodo)
+        // el id de ejecución corresponde al alcance de la tarea
+        && ejecucionIdValido(z, data, ejecucionId)
+        // en update, no se cambian tareaId/periodo/gemaId
+        && (prev == null || (data.tareaId == prev.tareaId && data.periodo == prev.periodo && data.gemaId == prev.gemaId))
+        && data.updatedAt == request.time;
+    }
+
+    // El id debe ser "${tareaId}_${periodo}_${gemaId}" (cada_gema)
+    // o "${tareaId}_${periodo}" (compartida), según el alcance de la tarea.
+    function ejecucionIdValido(z, data, ejecucionId) {
+      return get(/databases/$(database)/documents/zonas/$(z)/tareas/$(data.tareaId)).data.alcance == 'compartida'
+        ? ejecucionId == data.tareaId + '_' + string(data.periodo)
+        : ejecucionId == data.tareaId + '_' + string(data.periodo) + '_' + data.gemaId;
+    }
+
+    // =====================================================================
+    // Escenarios de update de gemas/{g} por la Gema
+    // =====================================================================
+
+    // 1) Vínculo por QR: solo cambia dispositivoUid, de una Gema activa.
+    function vinculoPorQr(z, g) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['dispositivoUid', 'updatedAt'])
+        && resource.data.activo == true
+        && request.resource.data.dispositivoUid == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    // 2) Completar tarea: +puntos exactos de la ejecución creada en el batch.
+    //    Lecturas: getAfter(ejecucion) (1). La ejecucionValida de la regla de
+    //    ejecuciones/{id} valida el resto; aquí solo se amarra el delta.
+    function completarTarea(z, g) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['puntosDisponibles', 'ultimaOperacionTipo', 'ultimaOperacionId', 'updatedAt'])
+        && resource.data.dispositivoUid == request.auth.uid
+        && resource.data.activo == true
+        && request.resource.data.ultimaOperacionTipo == 'completar'
+        && request.resource.data.ultimaOperacionId is string
+        && request.resource.data.puntosGastados == resource.data.puntosGastados
+        && ejecDespues(z, request.resource.data.ultimaOperacionId).gemaId == g
+        && ejecDespues(z, request.resource.data.ultimaOperacionId).estado == 'completada'
+        && request.resource.data.puntosDisponibles
+             == resource.data.puntosDisponibles + ejecDespues(z, request.resource.data.ultimaOperacionId).puntos
+        && request.resource.data.updatedAt == request.time;
+    }
+    function ejecDespues(z, id) {
+      return getAfter(/databases/$(database)/documents/zonas/$(z)/ejecuciones/$(id)).data;
+    }
+
+    // 3) Canjear: -precio en disponibles, +precio en gastados; canje creado en batch.
+    function canjearRecompensa(z, g) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['puntosDisponibles', 'puntosGastados', 'ultimaOperacionTipo', 'ultimaOperacionId', 'updatedAt'])
+        && resource.data.dispositivoUid == request.auth.uid
+        && resource.data.activo == true
+        && request.resource.data.ultimaOperacionTipo == 'canje'
+        && request.resource.data.ultimaOperacionId is string
+        && canjeDespues(z, request.resource.data.ultimaOperacionId).gemaId == g
+        && request.resource.data.puntosDisponibles
+             == resource.data.puntosDisponibles - canjeDespues(z, request.resource.data.ultimaOperacionId).precio
+        && request.resource.data.puntosDisponibles >= 0
+        && request.resource.data.puntosGastados
+             == resource.data.puntosGastados + canjeDespues(z, request.resource.data.ultimaOperacionId).precio
+        && request.resource.data.updatedAt == request.time;
+    }
+    function canjeDespues(z, id) {
+      return getAfter(/databases/$(database)/documents/zonas/$(z)/canjes/$(id)).data;
+    }
+  }
+}

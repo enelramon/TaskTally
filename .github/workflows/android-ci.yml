@@ -194,3 +194,49 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 7
           if-no-files-found: ignore
+
+  firestore-rules:
+    name: Firestore Security Rules
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # El emulador de Firestore corre sobre la JVM; JDK 21 es el soportado.
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: firestore-tests/package-lock.json
+
+      - name: Install dependencies
+        working-directory: firestore-tests
+        run: npm ci
+
+      - name: Run Security Rules tests against Firestore Emulator
+        working-directory: firestore-tests
+        run: npm test
+
+      - name: Publish rules test summary
+        if: always()
+        working-directory: firestore-tests
+        shell: bash
+        run: |
+          {
+            echo "## 🔒 Security Rules — Firestore Emulator"
+            echo ""
+            if [ "${{ job.status }}" = "success" ]; then
+              echo "✅ Todas las pruebas de reglas pasaron."
+            else
+              echo "❌ Fallaron pruebas de reglas. Revisa el log del job."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
