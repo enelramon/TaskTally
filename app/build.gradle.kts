@@ -3,7 +3,6 @@ import org.gradle.testing.jacoco.tasks.JacocoReport
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.jetbrains.kotlin.android)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
     alias(libs.plugins.kotlin.compose)
@@ -42,9 +41,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
-    kotlinOptions {
-        jvmTarget = "11"
-    }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -59,6 +55,12 @@ android {
                 }
             }
         }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        freeCompilerArgs.add("-Xannotation-default-target=param-property")
     }
 }
 
@@ -122,7 +124,7 @@ dependencies {
     testImplementation(libs.androidx.arch.core.testing)
     testImplementation(libs.hilt.android.testing)
     kspTest(libs.hilt.compiler)
-    testImplementation(kotlin("test"))
+    testImplementation(libs.kotlin.test.junit)
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.ui.test.junit4)
     testImplementation(libs.robolectric)
@@ -142,7 +144,7 @@ dependencies {
 }
 
 jacoco {
-    toolVersion = "0.8.12"
+    toolVersion = "0.8.14"
 }
 
 tasks.register<JacocoReport>("jacocoTestReport") {
@@ -171,11 +173,14 @@ tasks.register<JacocoReport>("jacocoTestReport") {
         "**/ui/theme/**"
     )
 
-    val kotlinClasses = layout.buildDirectory.dir("tmp/kotlin-classes/debug").map { dir ->
-        dir.asFileTree.matching { exclude(fileFilter) }
-    }
+    val builtInKotlinClasses = layout.buildDirectory
+        .dir("intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes")
+        .map { dir -> dir.asFileTree.matching { exclude(fileFilter) } }
+    val legacyKotlinClasses = layout.buildDirectory
+        .dir("tmp/kotlin-classes/debug")
+        .map { dir -> dir.asFileTree.matching { exclude(fileFilter) } }
 
-    classDirectories.setFrom(kotlinClasses)
+    classDirectories.setFrom(builtInKotlinClasses, legacyKotlinClasses)
     sourceDirectories.setFrom(files("src/main/java"))
     executionData.setFrom(
         fileTree(layout.buildDirectory) {

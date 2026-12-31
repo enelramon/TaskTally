@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -57,9 +58,13 @@ fun DateFilter(
         label = "nextScale"
     )
 
-    val dayFormatter = DateTimeFormatter.ofPattern("d")
-    val monthFormatter = DateTimeFormatter.ofPattern("MMM")
-    val weekdayFormatter = DateTimeFormatter.ofPattern("EEEE")
+    val configuration = LocalConfiguration.current
+    val currentLocale = remember(configuration) {
+        configuration.locales[0] ?: Locale.forLanguageTag("es-DO")
+    }
+    val dayFormatter = remember(currentLocale) { DateTimeFormatter.ofPattern("d", currentLocale) }
+    val monthFormatter = remember(currentLocale) { DateTimeFormatter.ofPattern("MMM", currentLocale) }
+    val weekdayFormatter = remember(currentLocale) { DateTimeFormatter.ofPattern("EEEE", currentLocale) }
 
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -114,7 +119,7 @@ fun DateFilter(
             ) {
                 Text(
                     text = weekdayFormatter.format(selectedDate).replaceFirstChar {
-                        if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString()
+                        if (it.isLowerCase()) it.titlecase(currentLocale) else it.toString()
                     },
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -134,7 +139,7 @@ fun DateFilter(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = monthFormatter.format(selectedDate).replaceFirstChar {
-                            if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString()
+                            if (it.isLowerCase()) it.titlecase(currentLocale) else it.toString()
                         },
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -26,11 +26,13 @@ idiomático, seguro, probado y consistente con las convenciones del repositorio.
 
 ## Stack técnico (versiones centralizadas en `gradle/libs.versions.toml`)
 
-- **Lenguaje y build:** Kotlin 2.0.21, KSP `2.0.21-1.0.28`, AGP 8.13.x, Gradle
-  8.13 (Kotlin DSL) y Version Catalog (`gradle/libs.versions.toml`).
-  `minSdk = 26`, `targetSdk`/`compileSdk = 36`, `jvmTarget = 11` (CI en JDK 21).
-  No usar `composeOptions` heredados: el compilador Compose lo gestiona el
-  plugin `kotlin-compose`. En `release` están activos **R8**
+- **Lenguaje y build:** Built-in Kotlin (AGP 9.0.1, Kotlin 2.2.21, sin plugin
+  `org.jetbrains.kotlin.android`), KSP `2.3.6`, Gradle 9.1.0 (Kotlin DSL) y
+  Version Catalog (`gradle/libs.versions.toml`). `minSdk = 26`,
+  `targetSdk`/`compileSdk = 36`, `jvmTarget = 11` (heredado de
+  `compileOptions.targetCompatibility`; build y CI en **JDK 25 / JBR 25**).
+  No usar `composeOptions` ni `kotlinOptions` heredados: el compilador Compose
+  lo gestiona el plugin `kotlin-compose`. En `release` están activos **R8**
   (`isMinifyEnabled = true`) y `isShrinkResources = true`, con
   `app/proguard-rules.pro` limpio (sin reglas manuales redundantes).
 - **UI:** Jetpack Compose (BOM), Material 3 (`material3`, iconos extendidos),
