@@ -4,24 +4,26 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import edu.ucne.tasktally.domain.models.Gema
+import edu.ucne.tasktally.domain.models.Zona
+import edu.ucne.tasktally.ui.theme.TaskTallyTheme
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ZonaScreen(
     userId: String,
@@ -36,13 +38,32 @@ fun ZonaScreen(
         viewModel.onEvent(ZonaUiEvent.LoadZona(userId, isMentor))
     }
 
-    LaunchedEffect(state.userMessage) {
-        state.userMessage?.let { message ->
-            snackbarHostState.showSnackbar(message)
-            viewModel.onEvent(ZonaUiEvent.UserMessageShown)
+    LaunchedEffect(Unit) {
+        viewModel.uiEffect.collect { effect ->
+            when (effect) {
+                is ZonaUiEffect.ShowMessage ->
+                    snackbarHostState.showSnackbar(effect.message)
+            }
         }
     }
 
+    ZonaContent(
+        state = state,
+        isMentor = isMentor,
+        snackbarHostState = snackbarHostState,
+        onEvent = viewModel::onEvent,
+        modifier = modifier
+    )
+}
+
+@Composable
+fun ZonaContent(
+    state: ZonaUiState,
+    isMentor: Boolean,
+    snackbarHostState: SnackbarHostState,
+    onEvent: (ZonaUiEvent) -> Unit,
+    modifier: Modifier = Modifier
+) {
     Box(modifier = modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
@@ -62,7 +83,7 @@ fun ZonaScreen(
                 )
 
                 IconButton(
-                    onClick = { viewModel.onEvent(ZonaUiEvent.Refresh) }
+                    onClick = { onEvent(ZonaUiEvent.Refresh) }
                 ) {
                     Icon(
                         imageVector = Icons.Default.Refresh,
@@ -84,12 +105,11 @@ fun ZonaScreen(
                 if (isMentor) {
                     MentorZoneContent(
                         state = state,
-                        onEvent = viewModel::onEvent
+                        onEvent = onEvent
                     )
                 } else {
                     GemaZoneContent(
-                        state = state,
-                        onEvent = viewModel::onEvent
+                        state = state
                     )
                 }
             } else {
@@ -106,8 +126,8 @@ fun ZonaScreen(
         if (state.showJoinCodeDialog && currentZona != null) {
             JoinCodeDialog(
                 joinCode = currentZona.joinCode,
-                onDismiss = { viewModel.onEvent(ZonaUiEvent.HideJoinCodeDialog) },
-                onGenerateNew = { viewModel.onEvent(ZonaUiEvent.GenerateNewJoinCode) }
+                onDismiss = { onEvent(ZonaUiEvent.HideJoinCodeDialog) },
+                onGenerateNew = { onEvent(ZonaUiEvent.GenerateNewJoinCode) }
             )
         }
     }
@@ -259,8 +279,7 @@ private fun MentorZoneContent(
 
 @Composable
 private fun GemaZoneContent(
-    state: ZonaUiState,
-    onEvent: (ZonaUiEvent) -> Unit
+    state: ZonaUiState
 ) {
     Column {
         Card(
@@ -316,7 +335,7 @@ private fun GemaZoneContent(
 
 @Composable
 private fun StudentItem(
-    gema: edu.ucne.tasktally.domain.models.Gema
+    gema: Gema
 ) {
     Card(
         modifier = Modifier
@@ -446,4 +465,42 @@ private fun JoinCodeDialog(
             }
         }
     )
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun ZonaMentorContentPreview() {
+    TaskTallyTheme {
+        ZonaContent(
+            state = ZonaUiState(
+                isMentor = true,
+                zona = Zona(
+                    zonaId = 1,
+                    nombre = "Familia Pérez",
+                    joinCode = "FAM123",
+                    mentorId = "1"
+                ),
+                gemas = listOf(
+                    Gema(gemaId = "1", nombre = "Sofía", apellido = "Pérez", puntosActuales = 120),
+                    Gema(gemaId = "2", nombre = "Mateo", apellido = "Pérez", puntosActuales = 80)
+                )
+            ),
+            isMentor = true,
+            snackbarHostState = remember { SnackbarHostState() },
+            onEvent = {}
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun ZonaEmptyContentPreview() {
+    TaskTallyTheme {
+        ZonaContent(
+            state = ZonaUiState(isMentor = false),
+            isMentor = false,
+            snackbarHostState = remember { SnackbarHostState() },
+            onEvent = {}
+        )
+    }
 }
