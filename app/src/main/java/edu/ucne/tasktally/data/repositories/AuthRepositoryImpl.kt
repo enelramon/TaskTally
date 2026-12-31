@@ -183,9 +183,12 @@ class AuthRepositoryImpl @Inject constructor(
             onSuccess = { Resource.Success(it) },
             onFailure = { error ->
                 when (error) {
-                    is ApiException.HttpError -> Resource.Error("Failed to get user info: ${error.httpMessage}")
-                    is ApiException.EmptyBody -> Resource.Error("Failed to get user info: ${error.message}")
-                    else -> Resource.Error("Unexpected error: ${error.message}")
+                    is ApiException.NetworkError -> Resource.Error(
+                        error.message ?: "No se pudo conectar con el servidor. Verifica tu conexión."
+                    )
+                    is ApiException.HttpError -> Resource.Error("No se pudo obtener el perfil: ${error.httpMessage}")
+                    is ApiException.EmptyBody -> Resource.Error(error.message ?: "Respuesta vacía del servidor.")
+                    else -> Resource.Error("Error inesperado: ${error.message ?: "intenta de nuevo"}")
                 }
             }
         )
@@ -196,16 +199,30 @@ class AuthRepositoryImpl @Inject constructor(
             onSuccess = { Resource.Success(Unit) },
             onFailure = { error ->
                 when (error) {
-                    is ApiException.HttpError -> Resource.Error("Failed to assign role: ${error.httpMessage}")
-                    else -> Resource.Error("Unexpected error: ${error.message}")
+                    is ApiException.NetworkError -> Resource.Error(
+                        error.message ?: "No se pudo conectar con el servidor. Verifica tu conexión."
+                    )
+                    is ApiException.HttpError -> Resource.Error("No se pudo asignar el rol: ${error.httpMessage}")
+                    else -> Resource.Error("Error inesperado: ${error.message ?: "intenta de nuevo"}")
                 }
             }
         )
     }
 
     private fun <T> mapAuthError(error: Throwable): Resource<T> = when (error) {
-        is ApiException.HttpError -> Resource.Error("Network error: ${error.httpMessage}")
-        is ApiException.EmptyBody -> Resource.Error("Network error: ${error.message}")
-        else -> Resource.Error("Unexpected error: ${error.message}")
+        is ApiException.NetworkError -> Resource.Error(
+            error.message ?: "No se pudo conectar con el servidor. Verifica tu conexión."
+        )
+        is ApiException.HttpError -> Resource.Error(
+            when (error.code) {
+                401 -> "Usuario o contraseña incorrectos."
+                403 -> "No tienes permiso para realizar esta acción."
+                404 -> "Servicio no disponible. Intenta más tarde."
+                in 500..599 -> "Error del servidor. Intenta más tarde."
+                else -> "Error de conexión (${error.code}): ${error.httpMessage}"
+            }
+        )
+        is ApiException.EmptyBody -> Resource.Error(error.message ?: "Respuesta vacía del servidor.")
+        else -> Resource.Error("Error inesperado: ${error.message ?: "intenta de nuevo"}")
     }
 }

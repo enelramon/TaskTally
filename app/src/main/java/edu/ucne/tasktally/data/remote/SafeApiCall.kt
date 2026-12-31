@@ -4,9 +4,13 @@ import retrofit2.HttpException
 import retrofit2.Response
 import timber.log.Timber
 import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLException
 
 sealed class ApiException(message: String, cause: Throwable? = null) : Exception(message, cause) {
-    class EmptyBody : ApiException("Response body is null")
+    class EmptyBody : ApiException("Respuesta vacía del servidor. Intenta de nuevo.")
     class HttpError(
         val code: Int,
         val httpMessage: String,
@@ -17,7 +21,13 @@ sealed class ApiException(message: String, cause: Throwable? = null) : Exception
     )
 
     class NetworkError(cause: IOException) : ApiException(
-        cause.message ?: "Error de red",
+        when (cause) {
+            is SocketTimeoutException -> "Tiempo de espera agotado. Intenta de nuevo."
+            is UnknownHostException -> "Sin conexión a internet. Verifica tu red."
+            is ConnectException -> "No se pudo conectar con el servidor. Intenta más tarde."
+            is SSLException -> "Error de conexión segura con el servidor. Intenta más tarde."
+            else -> "No se pudo conectar con el servidor. Verifica tu conexión."
+        },
         cause
     )
 }
