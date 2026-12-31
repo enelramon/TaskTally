@@ -153,7 +153,11 @@ class TareaViewModel @Inject constructor(
     private suspend fun updateTarea(mentorId: Int, st: TareaUiState) {
         try {
 
-            val existingTarea = getTareaByIdUseCase(st.tareaId!!)
+            val tareaId = st.tareaId ?: run {
+                _state.update { it.copy(isLoading = false, error = "No se encontró la tarea para actualizar") }
+                return
+            }
+            val existingTarea = getTareaByIdUseCase(tareaId)
             if (existingTarea == null) {
                 _state.update { it.copy(isLoading = false, error = "No se encontró la tarea para actualizar") }
                 return

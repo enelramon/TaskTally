@@ -3,7 +3,7 @@ package edu.ucne.tasktally.presentation.gema.tienda
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import edu.ucne.tasktally.data.remote.Resource
+import edu.ucne.tasktally.domain.common.Resource
 import edu.ucne.tasktally.domain.models.RecompensaGema
 import edu.ucne.tasktally.domain.usecases.auth.GetCurrentUserUseCase
 import edu.ucne.tasktally.domain.usecases.gema.GetRecompensasRemoteUseCase
@@ -172,28 +172,39 @@ class GemaTiendaViewModel @Inject constructor(
             }
 
             try {
-                canjearRecompensaUseCase(
+                when (val result = canjearRecompensaUseCase(
                     recompensaId = recompensa.recompensaId,
                     gemaId = _uiState.value.gemaId
-                )
+                )) {
+                    is Resource.Success -> {
+                        triggerSyncUseCase()
 
-                triggerSyncUseCase()
+                        _uiState.update {
+                            it.copy(
+                                processingRecompensaId = null,
+                                recompensaToCanjear = null
+                            )
+                        }
 
-                _uiState.update {
-                    it.copy(
-                        processingRecompensaId = null,
-                        recompensaToCanjear = null
-                    )
+                        _uiEffect.send(
+                            GemaTiendaUiEffect.ShowSuccess(
+                                "¡Has canjeado \"${recompensa.titulo}\" exitosamente!"
+                            )
+                        )
+
+                        loadRecompensas()
+                    }
+                    is Resource.Error -> {
+                        _uiState.update {
+                            it.copy(
+                                processingRecompensaId = null,
+                                recompensaToCanjear = null
+                            )
+                        }
+                        emitError(result.message ?: "Error al canjear recompensa")
+                    }
+                    is Resource.Loading -> Unit
                 }
-
-                _uiEffect.send(
-                    GemaTiendaUiEffect.ShowSuccess(
-                        "¡Has canjeado \"${recompensa.titulo}\" exitosamente!"
-                    )
-                )
-
-                loadRecompensas()
-
             } catch (e: Exception) {
                 Timber.e(e, "confirmCanjear falló")
                 _uiState.update {

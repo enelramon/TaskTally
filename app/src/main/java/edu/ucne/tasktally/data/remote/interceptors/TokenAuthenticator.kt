@@ -9,6 +9,7 @@ import okhttp3.Authenticator
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.Route
+import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -18,43 +19,64 @@ class TokenAuthenticator @Inject constructor(
     private val authApi: AuthApi
 ) : Authenticator {
 
+    private companion object {
+        const val MAX_AUTH_RETRIES = 2
+    }
+
     override fun authenticate(route: Route?, response: Response): Request? {
-        if (response.code == 401) {
-            return runBlocking {
-                try {
-                    val refreshToken = authPreferencesManager.refreshToken.first()
-                    if (refreshToken.isNullOrEmpty()) {
-                        authPreferencesManager.clearAuthData()
-                        return@runBlocking null
-                    }
+        if (response.code != 401) return null
 
-                    val refreshResponse = authApi.refreshToken(RefreshTokenRequest(refreshToken))
-                    if (refreshResponse.isSuccessful && refreshResponse.body() != null) {
-                        val refreshData = refreshResponse.body()!!
-                        if (refreshData.success && refreshData.token != null) {
-                            authPreferencesManager.updateTokens(
-                                accessToken = refreshData.token,
-                                refreshToken = refreshData.refreshToken ?: refreshToken,
-                                expiresAt = refreshData.expiresAt
-                            )
+        if (responseCount(response) >= MAX_AUTH_RETRIES) {
+            Timber.w("Límite de reintentos 401 alcanzado; limpiando sesión")
+            runBlocking { authPreferencesManager.clearAuthData() }
+            return null
+        }
 
-                            response.request.newBuilder()
-                                .header("Authorization", "Bearer ${refreshData.token}")
-                                .build()
-                        } else {
-                            authPreferencesManager.clearAuthData()
-                            null
-                        }
+        return runBlocking {
+            try {
+                val refreshToken = authPreferencesManager.refreshToken.first()
+                if (refreshToken.isNullOrEmpty()) {
+                    authPreferencesManager.clearAuthData()
+                    return@runBlocking null
+                }
+
+                val refreshResponse = authApi.refreshToken(RefreshTokenRequest(refreshToken))
+                val refreshData = refreshResponse.body()
+                if (refreshResponse.isSuccessful && refreshData != null) {
+                    val newToken = refreshData.token
+                    if (refreshData.success && newToken != null) {
+                        authPreferencesManager.updateTokens(
+                            accessToken = newToken,
+                            refreshToken = refreshData.refreshToken ?: refreshToken,
+                            expiresAt = refreshData.expiresAt
+                        )
+
+                        response.request.newBuilder()
+                            .header("Authorization", "Bearer $newToken")
+                            .build()
                     } else {
                         authPreferencesManager.clearAuthData()
                         null
                     }
-                } catch (e: Exception) {
+                } else {
                     authPreferencesManager.clearAuthData()
                     null
                 }
+            } catch (e: Exception) {
+                Timber.e(e, "Error refrescando token de acceso")
+                authPreferencesManager.clearAuthData()
+                null
             }
         }
-        return null
+    }
+
+    private fun responseCount(response: Response): Int {
+        var count = 1
+        var prior = response.priorResponse
+        while (prior != null) {
+            count++
+            prior = prior.priorResponse
+        }
+        return count
     }
 }

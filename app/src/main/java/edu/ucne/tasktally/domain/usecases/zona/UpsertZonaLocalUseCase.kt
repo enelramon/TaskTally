@@ -7,6 +7,5 @@ import javax.inject.Inject
 class UpsertZonaLocalUseCase @Inject constructor(
     private val repository: ZonaRepository
 ) {
-    suspend fun invoke(zona: Zona) =
-        repository.upsert(zona)
+    suspend operator fun invoke(zona: Zona) = repository.upsert(zona)
 }

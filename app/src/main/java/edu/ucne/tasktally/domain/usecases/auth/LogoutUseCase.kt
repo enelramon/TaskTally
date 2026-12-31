@@ -1,13 +1,11 @@
 package edu.ucne.tasktally.domain.usecases.auth
 
-import edu.ucne.tasktally.data.repositories.AuthRepository
-import edu.ucne.tasktally.data.remote.Resource
+import edu.ucne.tasktally.domain.common.Resource
+import edu.ucne.tasktally.domain.repository.AuthRepository
 import javax.inject.Inject
 
 class LogoutUseCase @Inject constructor(
     private val authRepository: AuthRepository
 ) {
-    suspend operator fun invoke(): Resource<Unit> {
-        return authRepository.logout()
-    }
+    suspend operator fun invoke(): Resource<Unit> = authRepository.logout()
 }

@@ -29,125 +29,154 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import edu.ucne.tasktally.R
+import edu.ucne.tasktally.ui.theme.TaskTallyTheme
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RegisterScreen(
     onNavigateBack: () -> Unit,
     onRegisterSuccess: () -> Unit,
+    modifier: Modifier = Modifier,
     viewModel: RegisterViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(Unit) {
+        viewModel.uiEffect.collect { effect ->
+            when (effect) {
+                is RegisterUiEffect.ShowError ->
+                    snackbarHostState.showSnackbar(effect.message)
+                is RegisterUiEffect.RegisterSuccess ->
+                    onRegisterSuccess()
+            }
+        }
+    }
+
+    RegisterContent(
+        uiState = uiState,
+        snackbarHostState = snackbarHostState,
+        onEvent = viewModel::onEvent,
+        onNavigateBack = onNavigateBack,
+        modifier = modifier
+    )
+}
+
+@Composable
+fun RegisterContent(
+    uiState: RegisterUiState,
+    snackbarHostState: SnackbarHostState,
+    onEvent: (RegisterUiEvent) -> Unit,
+    onNavigateBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val focusManager = LocalFocusManager.current
     var isPasswordVisible by remember { mutableStateOf(false) }
     var isConfirmPasswordVisible by remember { mutableStateOf(false) }
-    var showUserForm by remember { mutableStateOf(false) }
-
+    val showUserForm = uiState.role.isNotBlank()
     val primaryColor = MaterialTheme.colorScheme.primary
 
-    LaunchedEffect(uiState.registrationSuccess) {
-        if (uiState.registrationSuccess) {
-            onRegisterSuccess()
-            viewModel.resetForm()
-        }
-    }
-
-    LaunchedEffect(uiState.role) {
-        showUserForm = uiState.role.isNotBlank()
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(primaryColor)
-    ) {
-        Column(
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(snackbarHostState) }
+    ) { innerPadding ->
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(if (showUserForm) 0.15f else 0.35f)
-                .padding(top = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .fillMaxSize()
+                .background(primaryColor)
+                .padding(innerPadding)
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .fillMaxHeight(if (showUserForm) 0.15f else 0.35f)
+                    .padding(top = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                IconButton(
-                    onClick = {
-                        if (showUserForm && uiState.role.isNotBlank()) {
-                            viewModel.onRoleChanged("")
-                        } else {
-                            onNavigateBack()
-                        }
-                    }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Volver",
-                        tint = Color.White
+                    IconButton(
+                        onClick = {
+                            if (showUserForm) {
+                                onEvent(RegisterUiEvent.OnRoleChange(""))
+                            } else {
+                                onNavigateBack()
+                            }
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Volver",
+                            tint = Color.White
+                        )
+                    }
+                    Text(
+                        text = "Volver al inicio",
+                        color = Color.White,
+                        fontSize = 14.sp
                     )
                 }
-                Text(
-                    text = "Volver al inicio",
-                    color = Color.White,
-                    fontSize = 14.sp
-                )
+
+                if (!showUserForm) {
+                    Spacer(modifier = Modifier.height(24.dp))
+
+                    Text(
+                        text = "Únete a TaskTally",
+                        color = Color.White,
+                        fontSize = 32.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Image(
+                        painter = painterResource(id = R.drawable.img_inicio),
+                        contentDescription = "Logo",
+                        modifier = Modifier.size(100.dp),
+                        contentScale = ContentScale.Fit
+                    )
+                }
             }
 
-            if (!showUserForm) {
-                Spacer(modifier = Modifier.height(24.dp))
-
-                Text(
-                    text = "Únete a TaskTally",
-                    color = Color.White,
-                    fontSize = 32.sp,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Image(
-                    painter = painterResource(id = R.drawable.img_inicio),
-                    contentDescription = "Logo",
-                    modifier = Modifier.size(100.dp),
-                    contentScale = ContentScale.Fit
-                )
-            }
-        }
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(if (showUserForm) 0.85f else 0.65f)
-                .align(Alignment.BottomCenter),
-            shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White),
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-        ) {
-            if (!showUserForm) {
-                RoleSelectionContent(
-                    primaryColor = primaryColor,
-                    onRoleSelected = { role ->
-                        viewModel.onRoleChanged(role)
-                    }
-                )
-            } else {
-                UserInformationFormContent(
-                    uiState = uiState,
-                    viewModel = viewModel,
-                    focusManager = focusManager,
-                    isPasswordVisible = isPasswordVisible,
-                    onPasswordVisibilityChanged = { isPasswordVisible = !isPasswordVisible },
-                    isConfirmPasswordVisible = isConfirmPasswordVisible,
-                    onConfirmPasswordVisibilityChanged = { isConfirmPasswordVisible = !isConfirmPasswordVisible },
-                    primaryColor = primaryColor
-                )
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(if (showUserForm) 0.85f else 0.65f)
+                    .align(Alignment.BottomCenter),
+                shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+            ) {
+                if (!showUserForm) {
+                    RoleSelectionContent(
+                        primaryColor = primaryColor,
+                        onRoleSelected = { role ->
+                            onEvent(RegisterUiEvent.OnRoleChange(role))
+                        }
+                    )
+                } else {
+                    UserInformationFormContent(
+                        uiState = uiState,
+                        onEvent = onEvent,
+                        focusManager = focusManager,
+                        isPasswordVisible = isPasswordVisible,
+                        onPasswordVisibilityChanged = { isPasswordVisible = !isPasswordVisible },
+                        isConfirmPasswordVisible = isConfirmPasswordVisible,
+                        onConfirmPasswordVisibilityChanged = {
+                            isConfirmPasswordVisible = !isConfirmPasswordVisible
+                        },
+                        primaryColor = primaryColor
+                    )
+                }
             }
         }
     }
@@ -247,7 +276,7 @@ private fun RoleSelectionContent(
 @Composable
 private fun UserInformationFormContent(
     uiState: RegisterUiState,
-    viewModel: RegisterViewModel,
+    onEvent: (RegisterUiEvent) -> Unit,
     focusManager: androidx.compose.ui.focus.FocusManager,
     isPasswordVisible: Boolean,
     onPasswordVisibilityChanged: () -> Unit,
@@ -292,7 +321,7 @@ private fun UserInformationFormContent(
 
         OutlinedTextField(
             value = uiState.username,
-            onValueChange = viewModel::onUsernameChanged,
+            onValueChange = { onEvent(RegisterUiEvent.OnUsernameChange(it)) },
             label = { Text("Usuario") },
             leadingIcon = {
                 Icon(
@@ -323,7 +352,7 @@ private fun UserInformationFormContent(
 
         OutlinedTextField(
             value = uiState.email,
-            onValueChange = viewModel::onEmailChanged,
+            onValueChange = { onEvent(RegisterUiEvent.OnEmailChange(it)) },
             label = { Text("Correo") },
             leadingIcon = {
                 Icon(
@@ -354,7 +383,7 @@ private fun UserInformationFormContent(
 
         OutlinedTextField(
             value = uiState.password,
-            onValueChange = viewModel::onPasswordChanged,
+            onValueChange = { onEvent(RegisterUiEvent.OnPasswordChange(it)) },
             label = { Text("Contraseña") },
             leadingIcon = {
                 Icon(
@@ -395,7 +424,7 @@ private fun UserInformationFormContent(
 
         OutlinedTextField(
             value = uiState.confirmPassword,
-            onValueChange = viewModel::onConfirmPasswordChanged,
+            onValueChange = { onEvent(RegisterUiEvent.OnConfirmPasswordChange(it)) },
             label = { Text("Confirmar Contraseña") },
             leadingIcon = {
                 Icon(
@@ -420,7 +449,7 @@ private fun UserInformationFormContent(
             keyboardActions = KeyboardActions(
                 onDone = {
                     focusManager.clearFocus()
-                    viewModel.onRegisterClick()
+                    onEvent(RegisterUiEvent.SubmitRegister)
                 }
             ),
             trailingIcon = {
@@ -435,28 +464,10 @@ private fun UserInformationFormContent(
             enabled = !uiState.isLoading
         )
 
-        if (uiState.error != null) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = uiState.error,
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
-
-        if (uiState.successMessage != null) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = uiState.successMessage,
-                color = primaryColor,
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
-
         Spacer(modifier = Modifier.height(32.dp))
 
         Button(
-            onClick = viewModel::onRegisterClick,
+            onClick = { onEvent(RegisterUiEvent.SubmitRegister) },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(50.dp),
@@ -481,5 +492,35 @@ private fun UserInformationFormContent(
                 )
             }
         }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun RegisterRoleSelectionPreview() {
+    TaskTallyTheme {
+        RegisterContent(
+            uiState = RegisterUiState(),
+            snackbarHostState = remember { SnackbarHostState() },
+            onEvent = {},
+            onNavigateBack = {}
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun RegisterFormPreview() {
+    TaskTallyTheme {
+        RegisterContent(
+            uiState = RegisterUiState(
+                role = "mentor",
+                username = "mentor_familia",
+                email = "mentor@tasktally.app"
+            ),
+            snackbarHostState = remember { SnackbarHostState() },
+            onEvent = {},
+            onNavigateBack = {}
+        )
     }
 }

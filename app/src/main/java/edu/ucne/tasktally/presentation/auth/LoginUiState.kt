@@ -1,0 +1,18 @@
+package edu.ucne.tasktally.presentation.auth
+
+data class LoginUiState(
+    val username: String = "",
+    val password: String = "",
+    val isLoading: Boolean = false,
+    val currentUser: UserUiState? = null,
+    val hasZoneAccess: Boolean = false
+)
+
+data class UserUiState(
+    val userId: Int,
+    val username: String,
+    val email: String,
+    val role: String = "",
+    val mentorId: Int? = null,
+    val gemaId: Int? = null
+)

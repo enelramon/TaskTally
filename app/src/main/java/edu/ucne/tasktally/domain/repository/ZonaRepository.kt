@@ -1,8 +1,7 @@
 package edu.ucne.tasktally.domain.repository
 
-import edu.ucne.tasktally.data.remote.DTOs.gema.zone.ZoneInfoGemaResponse
-import edu.ucne.tasktally.data.remote.DTOs.mentor.zone.ZoneInfoMentorResponse
-import edu.ucne.tasktally.data.remote.Resource
+import edu.ucne.tasktally.domain.common.Resource
+import edu.ucne.tasktally.domain.models.JoinZoneResult
 import edu.ucne.tasktally.domain.models.Zona
 import kotlinx.coroutines.flow.Flow
 
@@ -16,9 +15,11 @@ interface ZonaRepository {
     suspend fun deleteById(id: Int)
 
     suspend fun updateZoneName(zoneId: Int, newName: String)
+    suspend fun updateZoneCode(zoneId: Int, newJoinCode: String)
 
-    suspend fun updateZoneCode(zoneId:Int, newJoinCode: String)
-
-    suspend fun getZoneInfoMentor(mentorId: Int, zoneId: Int): Resource<ZoneInfoMentorResponse>
-    suspend fun getZoneInfoGema(gemaId: Int, zoneId: Int): Resource<ZoneInfoGemaResponse>
+    suspend fun getZoneInfoMentor(mentorId: Int, zoneId: Int): Resource<Zona>
+    suspend fun getZoneInfoGema(gemaId: Int, zoneId: Int): Resource<Zona>
+    suspend fun joinZone(gemaId: Int, zoneCode: String): Resource<JoinZoneResult>
+    suspend fun leaveZone(gemaId: Int): Resource<Unit>
+    suspend fun updateZoneCodeRemote(zoneId: Int, mentorId: Int): Resource<String>
 }

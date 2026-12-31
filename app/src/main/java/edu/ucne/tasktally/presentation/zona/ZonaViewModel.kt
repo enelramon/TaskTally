@@ -3,6 +3,7 @@ package edu.ucne.tasktally.presentation.zona
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import edu.ucne.tasktally.domain.common.Resource
 import edu.ucne.tasktally.domain.usecases.mentor.zona.UpdateZoneCodeRemoteUseCase
 import edu.ucne.tasktally.domain.usecases.zona.UpdateZoneNameLocalUseCase
 import edu.ucne.tasktally.domain.usecases.auth.GetCurrentUserUseCase
@@ -225,13 +226,25 @@ class ZonaViewModel @Inject constructor(
         _state.update { it.copy(isLoading = true) }
 
         try {
-            updateZoneCodeUseCase(zona.zonaId, mentorId)
-            loadZona(currentState.currentUserId, currentState.isMentor)
-            _state.update {
-                it.copy(
-                    isLoading = false,
-                    userMessage = "Código de acceso actualizado"
-                )
+            when (val result = updateZoneCodeUseCase(zona.zonaId, mentorId)) {
+                is Resource.Success -> {
+                    loadZona(currentState.currentUserId, currentState.isMentor)
+                    _state.update {
+                        it.copy(
+                            isLoading = false,
+                            userMessage = "Código de acceso actualizado"
+                        )
+                    }
+                }
+                is Resource.Error -> {
+                    _state.update {
+                        it.copy(
+                            isLoading = false,
+                            userMessage = result.message ?: "Error al generar nuevo código"
+                        )
+                    }
+                }
+                is Resource.Loading -> Unit
             }
         } catch (e: Exception) {
             _state.update {

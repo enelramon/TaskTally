@@ -5,9 +5,10 @@ import edu.ucne.tasktally.data.local.DAOs.ZonaDao
 import edu.ucne.tasktally.data.local.entidades.ZonaEntity
 import edu.ucne.tasktally.data.remote.DTOs.gema.zone.ZoneInfoGemaResponse
 import edu.ucne.tasktally.data.remote.DTOs.mentor.zone.ZoneInfoMentorResponse
-import edu.ucne.tasktally.data.remote.Resource
+import edu.ucne.tasktally.data.remote.RemoteDataSource
 import edu.ucne.tasktally.data.remote.TaskTallyApi
 import edu.ucne.tasktally.data.repositories.ZonaRepositoryImpl
+import edu.ucne.tasktally.domain.common.Resource
 import edu.ucne.tasktally.domain.models.Zona
 import io.mockk.coEvery
 import io.mockk.mockk
@@ -24,8 +25,6 @@ import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.*
 import java.io.IOException
-import android.util.Log
-import org.junit.After
 
 @ExperimentalCoroutinesApi
 class ZonaRepositoryImplTest {
@@ -36,24 +35,14 @@ class ZonaRepositoryImplTest {
     private lateinit var repository: ZonaRepositoryImpl
     private lateinit var dao: ZonaDao
     private lateinit var api: TaskTallyApi
+    private lateinit var remoteDataSource: RemoteDataSource
 
     @Before
     fun setup() {
-        mockkStatic(Log::class)
-        every { Log.e(any(), any()) } returns 0
-        every { Log.e(any(), any(), any()) } returns 0
-        every { Log.d(any(), any()) } returns 0
-        every { Log.i(any(), any()) } returns 0
-        every { Log.w(any(), any<String>()) } returns 0
-
         dao = mockk(relaxed = true)
         api = mockk(relaxed = true)
-        repository = ZonaRepositoryImpl(dao, api)
-    }
-
-    @After
-    fun tearDown() {
-        unmockkStatic(Log::class)
+        remoteDataSource = RemoteDataSource(api)
+        repository = ZonaRepositoryImpl(dao, remoteDataSource)
     }
 
     // region Basic CRUD Tests
@@ -293,7 +282,7 @@ class ZonaRepositoryImplTest {
 
         // Then
         assertTrue(result is Resource.Success)
-        assertEquals("Zona Mentor", (result as Resource.Success).data?.zoneName)
+        assertEquals("Zona Mentor", (result as Resource.Success).data?.nombre)
         assertEquals("MENTOR123", result.data?.joinCode)
     }
 
@@ -368,7 +357,7 @@ class ZonaRepositoryImplTest {
 
         // Then
         assertTrue(result is Resource.Success)
-        assertEquals("Zona Gema", (result as Resource.Success).data?.zoneName)
+        assertEquals("Zona Gema", (result as Resource.Success).data?.nombre)
     }
 
     @Test

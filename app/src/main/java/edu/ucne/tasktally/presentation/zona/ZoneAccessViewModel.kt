@@ -3,7 +3,7 @@ package edu.ucne.tasktally.presentation.zona
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import edu.ucne.tasktally.data.remote.Resource
+import edu.ucne.tasktally.domain.common.Resource
 import edu.ucne.tasktally.domain.usecases.auth.GetCurrentUserUseCase
 import edu.ucne.tasktally.domain.usecases.gema.zona.JoinZoneRemoteUseCase
 import kotlinx.coroutines.flow.MutableStateFlow

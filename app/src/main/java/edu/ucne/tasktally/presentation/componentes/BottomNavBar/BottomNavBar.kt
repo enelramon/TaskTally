@@ -15,37 +15,23 @@ import androidx.compose.material.icons.filled.FormatListNumberedRtl
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.navigation.NavController
-import androidx.navigation.compose.currentBackStackEntryAsState
 import edu.ucne.tasktally.presentation.navigation.Screen
+import edu.ucne.tasktally.ui.theme.TaskTallyTheme
 
 @Composable
 fun BottomNavBar(
-    navController: NavController,
+    currentRoute: String?,
+    onNavigate: (Screen) -> Unit,
     isMentor: Boolean = false
 ) {
-    val navBackStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = navBackStackEntry?.destination?.route
-
-    val navigateTo: (Screen) -> Unit = { screen ->
-        navController.navigate(screen) {
-            popUpTo(navController.graph.startDestinationId) {
-                saveState = true
-            }
-            launchSingleTop = true
-            restoreState = true
-        }
-    }
     XrNavigationBar(
         currentRoute = currentRoute,
-        navigateTo = navigateTo,
+        navigateTo = onNavigate,
         isMentor = isMentor
     )
 }
@@ -124,11 +110,26 @@ fun XrNavigationBar(
     }
 }
 
-
-@Preview
+@Preview(showBackground = true)
 @Composable
-fun BottomNavBarPreview() {
-    BottomNavBar(navController = NavController(LocalContext.current))
+private fun BottomNavBarGemaPreview() {
+    TaskTallyTheme {
+        BottomNavBar(
+            currentRoute = Screen.Tareas::class.qualifiedName,
+            onNavigate = {},
+            isMentor = false
+        )
+    }
 }
 
-
+@Preview(showBackground = true)
+@Composable
+private fun BottomNavBarMentorPreview() {
+    TaskTallyTheme {
+        BottomNavBar(
+            currentRoute = Screen.MentorTienda::class.qualifiedName,
+            onNavigate = {},
+            isMentor = true
+        )
+    }
+}

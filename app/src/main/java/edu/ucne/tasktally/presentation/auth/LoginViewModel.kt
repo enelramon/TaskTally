@@ -3,18 +3,22 @@ package edu.ucne.tasktally.presentation.auth
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import edu.ucne.tasktally.data.remote.Resource
-import edu.ucne.tasktally.domain.usecase.gema.CheckGemaZoneAccessUseCase
+import edu.ucne.tasktally.domain.common.Resource
 import edu.ucne.tasktally.domain.usecases.auth.GetAuthStatusUseCase
 import edu.ucne.tasktally.domain.usecases.auth.GetCurrentUserUseCase
 import edu.ucne.tasktally.domain.usecases.auth.LoginUseCase
 import edu.ucne.tasktally.domain.usecases.auth.LogoutUseCase
+import edu.ucne.tasktally.domain.usecases.gema.CheckGemaZoneAccessUseCase
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import timber.log.Timber
 import javax.inject.Inject
 
 @HiltViewModel
@@ -32,7 +36,14 @@ class LoginViewModel @Inject constructor(
     private val _isLoggedIn = MutableStateFlow(false)
     val isLoggedIn: StateFlow<Boolean> = _isLoggedIn.asStateFlow()
 
+    private val _uiEffect = Channel<LoginUiEffect>(Channel.BUFFERED)
+    val uiEffect = _uiEffect.receiveAsFlow()
+
     init {
+        observeAuthSession()
+    }
+
+    private fun observeAuthSession() {
         viewModelScope.launch {
             getAuthStatusUseCase().collectLatest { loggedIn ->
                 _isLoggedIn.value = loggedIn
@@ -47,12 +58,12 @@ class LoginViewModel @Inject constructor(
                             gemaId = userData.gemaId
                         )
 
-                        _uiState.value = _uiState.value.copy(currentUser = userUiState)
+                        _uiState.update { it.copy(currentUser = userUiState) }
 
                         if (userUiState.role == "gema" && userUiState.gemaId != null) {
-                            checkZoneAccess(userUiState.gemaId,userData.zoneId ?: 0)
+                            checkZoneAccess(userUiState.gemaId, userData.zoneId ?: 0)
                         } else {
-                            _uiState.value = _uiState.value.copy(hasZoneAccess = true)
+                            _uiState.update { it.copy(hasZoneAccess = true) }
                         }
                     }
                 }
@@ -60,98 +71,94 @@ class LoginViewModel @Inject constructor(
         }
     }
 
-    fun onUsernameChanged(username: String) {
-        _uiState.value = _uiState.value.copy(username = username)
+    fun onEvent(event: LoginUiEvent) {
+        when (event) {
+            is LoginUiEvent.OnUsernameChange ->
+                _uiState.update { it.copy(username = event.value) }
+            is LoginUiEvent.OnPasswordChange ->
+                _uiState.update { it.copy(password = event.value) }
+            LoginUiEvent.SubmitLogin -> submitLogin()
+            LoginUiEvent.Logout -> logout()
+            LoginUiEvent.RefreshZoneAccess -> refreshZoneAccess()
+        }
     }
 
-    fun onPasswordChanged(password: String) {
-        _uiState.value = _uiState.value.copy(password = password)
-    }
-
-    fun onLoginClick() {
+    private fun submitLogin() {
         val currentState = _uiState.value
         if (currentState.isLoading) return
 
-        _uiState.value = currentState.copy(
-            isLoading = true,
-            error = null
-        )
+        _uiState.update { it.copy(isLoading = true) }
 
         viewModelScope.launch {
-            when (val result = loginUseCase(currentState.username, currentState.password)) {
-                is Resource.Success -> {
-                    _uiState.value = _uiState.value.copy(
-                        isLoading = false,
-                        error = null
-                    )
+            try {
+                when (val result = loginUseCase(currentState.username, currentState.password)) {
+                    is Resource.Success -> {
+                        _uiState.update { it.copy(isLoading = false) }
+                    }
+                    is Resource.Error -> {
+                        Timber.w("Inicio de sesión rechazado: %s", result.message)
+                        _uiState.update { it.copy(isLoading = false) }
+                        emitError(result.message ?: "No se pudo iniciar sesión")
+                    }
+                    is Resource.Loading -> {
+                        _uiState.update { it.copy(isLoading = true) }
+                    }
                 }
-                is Resource.Error -> {
-                    _uiState.value = _uiState.value.copy(
-                        isLoading = false,
-                        error = result.message
-                    )
-                }
-                is Resource.Loading -> {
-                    _uiState.value = _uiState.value.copy(isLoading = true)
-                }
+            } catch (e: Exception) {
+                Timber.e(e, "submitLogin falló")
+                _uiState.update { it.copy(isLoading = false) }
+                emitError("Error inesperado al iniciar sesión")
             }
         }
     }
 
-    fun onLogoutClick() {
+    private fun logout() {
         viewModelScope.launch {
-            logoutUseCase()
-            _uiState.value = LoginUiState()
+            try {
+                logoutUseCase()
+            } catch (e: Exception) {
+                Timber.e(e, "logout falló")
+            } finally {
+                _uiState.value = LoginUiState()
+            }
         }
-    }
-
-    fun clearError() {
-        _uiState.value = _uiState.value.copy(error = null)
     }
 
     private suspend fun checkZoneAccess(gemaId: Int, zoneId: Int) {
         when (val result = checkGemaZoneAccessUseCase(gemaId, zoneId)) {
             is Resource.Success -> {
-                _uiState.value = _uiState.value.copy(hasZoneAccess = result.data ?: false)
+                _uiState.update { it.copy(hasZoneAccess = result.data ?: false) }
             }
             is Resource.Error -> {
-                _uiState.value = _uiState.value.copy(
-                    hasZoneAccess = false,
-                    error = result.message
-                )
+                Timber.w("Verificación de zona falló: %s", result.message)
+                _uiState.update { it.copy(hasZoneAccess = false) }
+                emitError(result.message ?: "Error al verificar acceso a la zona")
             }
-            is Resource.Loading -> {}
+            is Resource.Loading -> Unit
         }
     }
 
-    fun refreshZoneAccess() {
+    private fun refreshZoneAccess() {
         viewModelScope.launch {
-            val currentUser = _uiState.value.currentUser
-            if (currentUser?.role == "gema" && currentUser.gemaId != null) {
-                val userData = getCurrentUserUseCase().first()
-                val zoneId = userData.zoneId
-                if (zoneId != null && zoneId > 0) {
-                    checkZoneAccess(currentUser.gemaId, zoneId)
+            try {
+                val currentUser = _uiState.value.currentUser
+                if (currentUser?.role == "gema" && currentUser.gemaId != null) {
+                    val userData = getCurrentUserUseCase().first()
+                    val zoneId = userData.zoneId
+                    if (zoneId != null && zoneId > 0) {
+                        checkZoneAccess(currentUser.gemaId, zoneId)
+                    }
                 }
+            } catch (e: Exception) {
+                Timber.e(e, "refreshZoneAccess falló")
+                emitError("No se pudo actualizar el acceso a la zona")
             }
+        }
+    }
+
+    private fun emitError(message: String) {
+        viewModelScope.launch {
+            _uiEffect.send(LoginUiEffect.ShowError(message))
         }
     }
 }
-
-data class LoginUiState(
-    val username: String = "",
-    val password: String = "",
-    val isLoading: Boolean = false,
-    val error: String? = null,
-    val currentUser: UserUiState? = null,
-    val hasZoneAccess: Boolean = false
-)
-
-data class UserUiState(
-    val userId: Int,
-    val username: String,
-    val email: String,
-    val role: String = "",
-    val mentorId: Int? = null,
-    val gemaId: Int? = null
-)

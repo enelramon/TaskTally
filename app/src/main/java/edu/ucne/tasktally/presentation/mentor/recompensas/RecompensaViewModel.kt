@@ -153,7 +153,11 @@ class RecompensaViewModel @Inject constructor(
     private suspend fun updateRecompensa(mentorId: Int, st: RecompensaUiState) {
         try {
 
-            val existingRecompensa = getRecompensaByIdLocalUseCase(st.recompensaId!!)
+            val recompensaId = st.recompensaId ?: run {
+                _state.update { it.copy(isLoading = false, error = "No se encontró la recompensa para actualizar") }
+                return
+            }
+            val existingRecompensa = getRecompensaByIdLocalUseCase(recompensaId)
             if (existingRecompensa == null) {
                 _state.update { it.copy(isLoading = false, error = "No se encontró la recompensa para actualizar") }
                 return

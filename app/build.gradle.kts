@@ -62,7 +62,6 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material3.window.size)
     implementation(libs.androidx.compose.material3.adaptive.nav.suite)
-    implementation(libs.androidx.compose.material)
     implementation(libs.androidx.compose.material.icons.extended)
 
     // Navigation + serialization
@@ -93,8 +92,6 @@ dependencies {
     implementation(libs.moshi.kotlin)
     implementation(libs.okhttp.logging.interceptor)
     implementation(libs.timber)
-
-    implementation(libs.protolite.well.known.types)
 
     // Unit testing
     testImplementation(libs.junit)
