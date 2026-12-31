@@ -69,7 +69,7 @@ fun UserInfo.toMentor(): Mentor {
     return Mentor(
         mentorId = mentorId?.toString() ?: UUID.randomUUID().toString(),
         remoteId = remoteId,
-        userId = userId,
+        userId = userId.toString(),
         nombre = nombre ?: "",
         apellido = apellido ?: "",
         fechaNacimiento = fechaNacimiento ?: "",
