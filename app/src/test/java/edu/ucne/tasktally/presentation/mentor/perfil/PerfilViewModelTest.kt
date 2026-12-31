@@ -52,7 +52,7 @@ class PerfilViewModelTest {
     fun `eventos de navegacion actualizan banderas y NavigationHandled las limpia`() = runTest {
         val getCurrentUserUseCase = mockk<GetCurrentUserUseCase>()
         every { getCurrentUserUseCase() } returns flowOf(
-            UserData(1, "Ana", null, "mentor", 2, null, 1, null, null, null)
+            UserData("1", "Ana", null, "mentor", "2", null, "1", null, null, null)
         )
 
         val vm = PerfilViewModel(getCurrentUserUseCase)
