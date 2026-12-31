@@ -31,53 +31,73 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import edu.ucne.tasktally.R
+import edu.ucne.tasktally.ui.theme.TaskTallyTheme
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LoginScreen(
     onNavigateToRegister: () -> Unit,
     onLoginSuccess: () -> Unit,
+    modifier: Modifier = Modifier,
     viewModel: LoginViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isLoggedIn by viewModel.isLoggedIn.collectAsStateWithLifecycle()
-    val primaryColor = MaterialTheme.colorScheme.primary
+    val snackbarHostState = remember { SnackbarHostState() }
 
-    HandleLoginEffects(isLoggedIn, uiState.error, onLoginSuccess)
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(primaryColor)
-    ) {
-        LoginHeader()
-
-        LoginCard(
-            uiState = uiState,
-            primaryColor = primaryColor,
-            onUsernameChanged = viewModel::onUsernameChanged,
-            onPasswordChanged = viewModel::onPasswordChanged,
-            onLoginClick = viewModel::onLoginClick,
-            onNavigateToRegister = onNavigateToRegister
-        )
-    }
-}
-
-@Composable
-private fun HandleLoginEffects(
-    isLoggedIn: Boolean,
-    error: String?,
-    onLoginSuccess: () -> Unit
-) {
     LaunchedEffect(isLoggedIn) {
         if (isLoggedIn) {
             onLoginSuccess()
         }
     }
 
-    LaunchedEffect(error) {
-        error?.let {
-            // TODO Manejar ERRORESSSS
+    LaunchedEffect(Unit) {
+        viewModel.uiEffect.collect { effect ->
+            when (effect) {
+                is LoginUiEffect.ShowError ->
+                    snackbarHostState.showSnackbar(effect.message)
+            }
+        }
+    }
+
+    LoginContent(
+        uiState = uiState,
+        snackbarHostState = snackbarHostState,
+        onEvent = viewModel::onEvent,
+        onNavigateToRegister = onNavigateToRegister,
+        modifier = modifier
+    )
+}
+
+@Composable
+fun LoginContent(
+    uiState: LoginUiState,
+    snackbarHostState: SnackbarHostState,
+    onEvent: (LoginUiEvent) -> Unit,
+    onNavigateToRegister: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val primaryColor = MaterialTheme.colorScheme.primary
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(snackbarHostState) }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(primaryColor)
+                .padding(innerPadding)
+        ) {
+            LoginHeader()
+
+            LoginCard(
+                uiState = uiState,
+                primaryColor = primaryColor,
+                onUsernameChanged = { onEvent(LoginUiEvent.OnUsernameChange(it)) },
+                onPasswordChanged = { onEvent(LoginUiEvent.OnPasswordChange(it)) },
+                onLoginClick = { onEvent(LoginUiEvent.SubmitLogin) },
+                onNavigateToRegister = onNavigateToRegister
+            )
         }
     }
 }
@@ -201,8 +221,6 @@ private fun LoginForm(
         }
     )
 
-    ErrorMessage(error = uiState.error)
-
     Spacer(modifier = Modifier.height(32.dp))
 
     LoginButton(
@@ -311,18 +329,6 @@ private fun PasswordVisibilityToggle(
 }
 
 @Composable
-private fun ErrorMessage(error: String?) {
-    error?.let {
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = it,
-            color = MaterialTheme.colorScheme.error,
-            style = MaterialTheme.typography.bodySmall
-        )
-    }
-}
-
-@Composable
 private fun LoginButton(
     isLoading: Boolean,
     isEnabled: Boolean,
@@ -384,12 +390,15 @@ private fun RegisterPrompt(
     }
 }
 
-
-@Preview
+@Preview(showBackground = true)
 @Composable
-private fun LoginScreenPreview() {
-    LoginScreen(
-        onNavigateToRegister = {},
-        onLoginSuccess = {}
-    )
+private fun LoginContentPreview() {
+    TaskTallyTheme {
+        LoginContent(
+            uiState = LoginUiState(username = "mentor_familia"),
+            snackbarHostState = remember { SnackbarHostState() },
+            onEvent = {},
+            onNavigateToRegister = {}
+        )
+    }
 }

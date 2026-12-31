@@ -10,6 +10,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import edu.ucne.tasktally.presentation.auth.LoginScreen
+import edu.ucne.tasktally.presentation.auth.LoginUiEvent
 import edu.ucne.tasktally.presentation.auth.LoginViewModel
 import edu.ucne.tasktally.presentation.auth.RegisterScreen
 import edu.ucne.tasktally.presentation.gema.tareas.GemaTareasScreen
@@ -44,7 +45,7 @@ fun TaskTallyNavHost(
                 "mentor" -> Screen.MentorTareas
                 "gema" -> if (currentUser.hasZoneAccess) Screen.Tareas else Screen.ZoneAccess
                 else -> {
-                    loginViewModel.onLogoutClick()
+                    loginViewModel.onEvent(LoginUiEvent.Logout)
                     Screen.Login
                 }
             }
@@ -79,8 +80,8 @@ fun TaskTallyNavHost(
 
         composable<Screen.ZoneAccess> {
             ZoneAccessScreen(
-                onZoneAccessGranted = { loginViewModel.refreshZoneAccess() },
-                onLogout = { loginViewModel.onLogoutClick() }
+                onZoneAccessGranted = { loginViewModel.onEvent(LoginUiEvent.RefreshZoneAccess) },
+                onLogout = { loginViewModel.onEvent(LoginUiEvent.Logout) }
             )
         }
 
@@ -109,7 +110,7 @@ fun TaskTallyNavHost(
                 onRedirect = redirectClearingBackStack
             ) {
                 PerfilScreen(
-                    onLogout = { loginViewModel.onLogoutClick() },
+                    onLogout = { loginViewModel.onEvent(LoginUiEvent.Logout) },
                     onNavigateToZona = {
                         navHostController.navigate(Screen.Zona)
                     }
@@ -203,7 +204,7 @@ fun TaskTallyNavHost(
 
         composable<Screen.MentorPerfil> {
             PerfilScreen(
-                onLogout = { loginViewModel.onLogoutClick() },
+                onLogout = { loginViewModel.onEvent(LoginUiEvent.Logout) },
                 onNavigateToZona = {
                     navHostController.navigate(Screen.Zona)
                 }

@@ -5,10 +5,14 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import edu.ucne.tasktally.domain.common.Resource
 import edu.ucne.tasktally.domain.usecases.auth.RegisterUseCase
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import timber.log.Timber
 import javax.inject.Inject
 
 @HiltViewModel
@@ -19,88 +23,64 @@ class RegisterViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(RegisterUiState())
     val uiState: StateFlow<RegisterUiState> = _uiState.asStateFlow()
 
-    fun onUsernameChanged(username: String) {
-        _uiState.value = _uiState.value.copy(username = username)
-    }
+    private val _uiEffect = Channel<RegisterUiEffect>(Channel.BUFFERED)
+    val uiEffect = _uiEffect.receiveAsFlow()
 
-    fun onPasswordChanged(password: String) {
-        _uiState.value = _uiState.value.copy(password = password)
-    }
-
-    fun onConfirmPasswordChanged(confirmPassword: String) {
-        _uiState.value = _uiState.value.copy(confirmPassword = confirmPassword)
-    }
-
-    fun onEmailChanged(email: String) {
-        _uiState.value = _uiState.value.copy(email = email)
-    }
-
-    fun onRoleChanged(role: String) {
-        _uiState.value = _uiState.value.copy(role = role)
-    }
-
-    fun onRegisterClick() {
-        val currentState = _uiState.value
-        if (currentState.isLoading) return
-
-        _uiState.value = currentState.copy(
-            isLoading = true,
-            error = null
-        )
-
-        viewModelScope.launch {
-            when (val result = registerUseCase(
-                currentState.username,
-                currentState.password,
-                currentState.confirmPassword,
-                currentState.email.takeIf { it.isNotBlank() },
-                currentState.role
-            )) {
-                is Resource.Success -> {
-                    _uiState.value = _uiState.value.copy(
-                        isLoading = false,
-                        error = null,
-                        registrationSuccess = true,
-                        successMessage = result.data?.message ?: "Registration successful! Please login with your credentials."
-                    )
-                }
-                is Resource.Error -> {
-                    _uiState.value = _uiState.value.copy(
-                        isLoading = false,
-                        error = result.message
-                    )
-                }
-                is Resource.Loading -> {
-                    _uiState.value = _uiState.value.copy(isLoading = true)
-                }
-            }
+    fun onEvent(event: RegisterUiEvent) {
+        when (event) {
+            is RegisterUiEvent.OnUsernameChange ->
+                _uiState.update { it.copy(username = event.value) }
+            is RegisterUiEvent.OnEmailChange ->
+                _uiState.update { it.copy(email = event.value) }
+            is RegisterUiEvent.OnPasswordChange ->
+                _uiState.update { it.copy(password = event.value) }
+            is RegisterUiEvent.OnConfirmPasswordChange ->
+                _uiState.update { it.copy(confirmPassword = event.value) }
+            is RegisterUiEvent.OnRoleChange ->
+                _uiState.update { it.copy(role = event.role) }
+            RegisterUiEvent.SubmitRegister -> submitRegister()
         }
     }
 
-    fun clearError() {
-        _uiState.value = _uiState.value.copy(error = null)
-    }
+    private fun submitRegister() {
+        val currentState = _uiState.value
+        if (currentState.isLoading) return
 
-    fun clearSuccess() {
-        _uiState.value = _uiState.value.copy(
-            registrationSuccess = false,
-            successMessage = null
-        )
-    }
+        _uiState.update { it.copy(isLoading = true) }
 
-    fun resetForm() {
-        _uiState.value = RegisterUiState()
+        viewModelScope.launch {
+            try {
+                when (val result = registerUseCase(
+                    currentState.username,
+                    currentState.password,
+                    currentState.confirmPassword,
+                    currentState.email.takeIf { it.isNotBlank() },
+                    currentState.role
+                )) {
+                    is Resource.Success -> {
+                        val message = result.data?.message
+                            ?: "Registro exitoso. Inicia sesión con tus credenciales."
+                        _uiState.value = RegisterUiState()
+                        _uiEffect.send(RegisterUiEffect.RegisterSuccess(message))
+                    }
+                    is Resource.Error -> {
+                        Timber.w("Registro rechazado: %s", result.message)
+                        _uiState.update { it.copy(isLoading = false) }
+                        _uiEffect.send(
+                            RegisterUiEffect.ShowError(
+                                result.message ?: "No se pudo completar el registro"
+                            )
+                        )
+                    }
+                    is Resource.Loading -> {
+                        _uiState.update { it.copy(isLoading = true) }
+                    }
+                }
+            } catch (e: Exception) {
+                Timber.e(e, "submitRegister falló")
+                _uiState.update { it.copy(isLoading = false) }
+                _uiEffect.send(RegisterUiEffect.ShowError("Error inesperado al registrarse"))
+            }
+        }
     }
 }
-
-data class RegisterUiState(
-    val username: String = "",
-    val password: String = "",
-    val confirmPassword: String = "",
-    val email: String = "",
-    val role: String = "",
-    val isLoading: Boolean = false,
-    val error: String? = null,
-    val registrationSuccess: Boolean = false,
-    val successMessage: String? = null
-)
