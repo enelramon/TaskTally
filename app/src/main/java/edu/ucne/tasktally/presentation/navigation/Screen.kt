@@ -1,8 +1,10 @@
 package edu.ucne.tasktally.presentation.navigation
 
+import androidx.navigation3.runtime.NavKey
 import kotlinx.serialization.Serializable
 
-sealed interface Screen {
+@Serializable
+sealed interface Screen : NavKey {
     @Serializable
     data object Login : Screen
 
@@ -50,4 +52,52 @@ sealed interface Screen {
 
     @Serializable
     data object MentorPerfil : Screen
+
+    val showsBottomBar: Boolean
+        get() = when (this) {
+            Tareas,
+            Tienda,
+            Perfil,
+            Zona,
+            MentorTareas,
+            MentorTienda,
+            MentorPerfil -> true
+
+            Login,
+            Register,
+            ZoneAccess,
+            CreateTarea,
+            is EditTarea,
+            ListTareas,
+            CreateRecompensa,
+            is EditRecompensa,
+            ListRecompensas -> false
+        }
+
+    fun isAllowedFor(
+        isLoggedIn: Boolean,
+        userRole: String?,
+        hasZoneAccess: Boolean
+    ): Boolean = when (this) {
+        Login,
+        Register -> !isLoggedIn
+
+        ZoneAccess -> isLoggedIn && userRole == "gema" && !hasZoneAccess
+
+        Tareas,
+        Tienda,
+        Perfil -> isLoggedIn && userRole == "gema" && hasZoneAccess
+
+        Zona -> isLoggedIn && (userRole == "mentor" || (userRole == "gema" && hasZoneAccess))
+
+        MentorTareas,
+        MentorTienda,
+        MentorPerfil,
+        CreateTarea,
+        is EditTarea,
+        ListTareas,
+        CreateRecompensa,
+        is EditRecompensa,
+        ListRecompensas -> isLoggedIn && userRole == "mentor"
+    }
 }
