@@ -1,6 +1,9 @@
 # Plan de migración: API REST a Firebase
 
-Estado: **propuesta, sin implementar**. Basado en `master` (`6858f54`).
+Estado: **propuesta refinada, sin implementar**. Basado en `master` (AGP `9.0.1`,
+Gradle `9.1.0`, Built-in Kotlin `2.2.21`, KSP `2.3.6`, Hilt `2.59.2`, Navigation 3
+`1.2.2`, R8 activo y 209 pruebas con Robolectric + JaCoCo), alineado con los
+patrones ya probados en **FacturaGo**.
 
 En este documento "tutor" es el rol que el código llama `mentor`. Los nombres del
 código no cambian.
@@ -32,16 +35,32 @@ Functions, así que el plan Spark gratuito es suficiente para este diseño.
 - **Periodicidades:** diaria (por defecto), días de la semana, semanal, mensual y una sola vez.
 - **Iniciar:** marca la tarea en curso. En una compartida, además la reserva para esa Gema hasta que termine el periodo.
 
-## 3. Arquitectura objetivo
+## 3. Arquitectura objetivo y patrones base (reutilizados de FacturaGo)
 
 ```
 Screen -> ViewModel -> UseCase -> Repository (interfaz) -> Firestore / FirebaseAuth
                                                           (caché offline del SDK)
 ```
 
-Se conservan `presentation/`, los casos de uso y el patrón de repositorios. Room,
-los flags `isPending*` y `SyncWorker` desaparecen: la caché y la cola de
-escrituras de Firestore los reemplazan.
+Se conservan `presentation/` (MVI de estado único sin `Channel` y Navigation 3),
+los casos de uso puros en `domain/` y las interfaces de `domain/repository/`.
+Room, los flags `isPending*` y `SyncWorker` desaparecen: la caché persistente y
+la cola de escrituras de Firestore los reemplazan.
+
+Patrones técnicos validados en **FacturaGo** que se adoptan directamente:
+
+- **Arranque único en `TaskTallyApplication.onCreate()`:**
+  1. Instalar `Timber` (solo debug; opcionalmente Crashlytics en release).
+  2. Configurar persistencia offline una sola vez con `firestoreSettings { setLocalCacheSettings(persistentCacheSettings {}) }`.
+  3. Instalar `AppCheckInitializer.install()` dividido por variante (`src/debug/` con `firebase-appcheck-debug` y `src/release/` con `firebase-appcheck-playintegrity`).
+- **DI en `di/FirebaseModule.kt`:** proveer únicamente los singletons ya inicializados (`Firebase.auth` y `Firebase.firestore`), sin configurar settings dentro del módulo Hilt.
+- **Mappers explícitos sin reflexión:** cada colección usa un `*Mapper` con `object Fields` (constantes de nombres de campo), `toCreateMap(...)` y `fromSnapshot(DocumentSnapshot)` (sin `toObject()`, 100% seguro bajo R8). El indicador de sincronización pendiente se deriva de `snapshot.metadata.hasPendingWrites()`.
+- **Dependencias verificadas compatibles con AGP 9 + Built-in Kotlin 2.2 + Hilt 2.59.2:**
+  - `com.google.gms.google-services:4.4.3`
+  - `com.google.firebase:firebase-bom:34.4.0` (`firebase-auth`, `firebase-firestore`, `firebase-appcheck-debug` en `debugImplementation`, `firebase-appcheck-playintegrity` en `releaseImplementation`; sin módulos `-ktx`, ya descontinuados)
+  - `org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2` (para `.await()` en Auth y lecturas puntuales)
+  - `com.google.android.gms:play-services-code-scanner:16.1.0` + `com.google.zxing:core`
+  - `app.cash.turbine:turbine:1.2.1` (para probar `callbackFlow` de listeners en tests unitarios)
 
 ## 4. Diseño
 
@@ -54,62 +73,90 @@ escrituras de Firestore los reemplazan.
 | Identidad en los datos | UID | `gemaId`, independiente del dispositivo |
 
 El email del tutor es obligatorio. El tipo de cuenta lo determina el proveedor de
-Auth, así que no hace falta un campo de rol que proteger.
+Auth (`request.auth.token.firebase.sign_in_provider != 'anonymous'` para tutor y
+`== 'anonymous'` para Gema), así que no hace falta un campo de rol que proteger.
+
+**Recuperación ante fallo parcial en registro de tutor:** si `createUserWithEmailAndPassword`
+tiene éxito pero el batch que crea `usuarios/{uid}` y `zonas/{zonaId}` falla por
+corte de red, al volver a iniciar sesión la app detecta que el usuario autenticado
+no tiene documento en `usuarios/{uid}` y completa la creación de su zona de forma
+idempotente para evitar cuentas huérfanas.
 
 ### 4.2 Vinculación por QR
 
 1. El tutor crea la Gema (nombre) y pulsa "Mostrar QR".
-2. Su app crea `invitaciones/{token}`: token de 128 bits con `SecureRandom`,
-   `zonaId`, `gemaId` y vencimiento a 10 minutos.
-3. El QR contiene `zonaId`, `gemaId` y `token`.
-4. La app de la Gema inicia sesión anónima y en un solo batch escribe
-   `vinculos/{uid}`, guarda su UID en `gemas/{gemaId}.dispositivoUid` y borra la
-   invitación.
-5. Las reglas aceptan el batch solo si la invitación existe, corresponde a esa
-   Gema y no ha vencido.
+2. Su app crea `invitaciones/{token}`: token de 128 bits en Base64 URL-safe con
+   `SecureRandom`, `zonaId`, `gemaId` y vencimiento a 10 minutos (`Timestamp`).
+3. El QR contiene un JSON compacto con `zonaId`, `gemaId` y `token`.
+4. La app de la Gema inicia sesión anónima (`signInAnonymously()`) y en un solo
+   batch escribe `vinculos/{uid}`, guarda su UID en `gemas/{gemaId}.dispositivoUid`
+   y borra `invitaciones/{token}`.
+5. Las reglas aceptan el batch solo si:
+   - `invitaciones/{token}` existe antes del batch (`exists`), corresponde a esa
+     `zonaId` y `gemaId`, y `expiraEn > request.time`.
+   - `invitaciones/{token}` deja de existir tras el batch (`!existsAfter`),
+     garantizando un único uso atómico.
+   - La Gema tiene `activo == true` y solo cambia `dispositivoUid` (`hasOnly(['dispositivoUid'])`).
+   - `allow list: if false` en `invitaciones/` para impedir enumeración de tokens.
 
 El QR sirve una sola vez. Vincular otro dispositivo (teléfono nuevo, app
 reinstalada, datos borrados o sesión cerrada) requiere un QR nuevo, y el
-dispositivo anterior pierde el acceso. El tutor también puede desvincular sin
-generar QR. La vinculación necesita conexión en ambos dispositivos.
+dispositivo anterior pierde el acceso de inmediato: todas las reglas de lectura y
+escritura de Gema dentro de `zonas/{z}/**` verifican que la Gema siga teniendo
+`dispositivoUid == request.auth.uid` y `activo == true` (no basta con que exista
+`vinculos/{uid}`). El tutor también puede desvincular (`dispositivoUid = null`)
+sin generar QR. La vinculación necesita conexión en ambos dispositivos.
 
-Librerías propuestas: `play-services-code-scanner` para escanear (no pide permiso
-de cámara, requiere Google Play Services) y `zxing:core` para generar el QR.
+El escáner (`play-services-code-scanner:16.1.0`, que no pide permiso de cámara) se
+encapsula detrás de una interfaz `QrScannerClient` (similar a `GoogleCodeScannerClient`
+en FacturaGo) para testear la vinculación con un fake sin cámara. Si el dispositivo
+no tiene Google Play Services o falla el módulo de escaneo, mostrar un mensaje claro
+en `UiState.userMessage`.
 
 ### 4.3 Modelo de datos
 
 ```
-usuarios/{uid}                     (solo tutores) nombre, zonaId
-vinculos/{uid}                     (solo dispositivos de Gema) zonaId, gemaId, token
-invitaciones/{token}               zonaId, gemaId, expiraEn
-zonas/{zonaId}                     nombre, mentorUid
-  gemas/{gemaId}                   nombre, dispositivoUid, puntosDisponibles, puntosGastados, activo, ultimaOperacion
-  tareas/{tareaId}                 titulo, descripcion, puntos, alcance, periodicidad, diasSemana, activa, imagen
-  ejecuciones/{ejecucionId}        tareaId, periodo, gemaId, estado, puntos
-  recompensas/{recompensaId}       titulo, descripcion, precio, disponible, imagen
+usuarios/{uid}                     (solo tutores) nombre, zonaId, createdAt, updatedAt
+vinculos/{uid}                     (solo dispositivos de Gema) zonaId, gemaId, token, createdAt
+invitaciones/{token}               zonaId, gemaId, expiraEn, createdAt
+zonas/{zonaId}                     nombre, mentorUid, schemaVersion, createdAt, updatedAt
+  gemas/{gemaId}                   nombre, dispositivoUid, puntosDisponibles, puntosGastados,
+                                   activo, ultimaOperacionTipo, ultimaOperacionId, createdAt, updatedAt
+  tareas/{tareaId}                 titulo, descripcion, puntos, alcance, periodicidad,
+                                   diasSemana, activa, imagen, createdAt, updatedAt
+  ejecuciones/{ejecucionId}        tareaId, periodo, gemaId, estado, puntos, updatedAt
+  recompensas/{recompensaId}       titulo, descripcion, precio, disponible, imagen, createdAt, updatedAt
   canjes/{canjeId}                 gemaId, recompensaId, precio, fecha
 ```
 
-Las tareas no se asignan a una Gema. El tutor define la tarea una vez y la app
-calcula cuáles tocan hoy. El documento de `ejecuciones` se crea cuando una Gema la
-inicia o la completa; si no existe, la tarea está pendiente. No hace falta un
-servidor ni que el tutor abra su app para generar las repeticiones.
+Todas las reglas de creación y actualización aplican validación estricta de esquema
+(estilo FacturaGo): `keys().hasOnly([...])`, `diff(resource.data).affectedKeys().hasOnly([...])`,
+tipos explícitos (`is string`, `is int`, `is bool`), límites de tamaño en textos
+(p. ej. `titulo.size() <= 100`, `descripcion.size() <= 500`, `nombre.size() <= 100`)
+y `request.time` para marcas de tiempo del servidor (`createdAt`, `updatedAt`, `fecha`).
 
-`periodo` es un número de día (días desde 1970-01-01, según la fecha local):
+Las tareas no se asignan a una Gema. El tutor define la tarea una vez y la app
+calcula cuáles tocan hoy (mediante `PeriodoCalculator` puro en `domain/`). El
+documento de `ejecuciones` se crea cuando una Gema la inicia o la completa; si no
+existe, la tarea está pendiente. No hace falta un servidor ni que el tutor abra su
+app para generar las repeticiones.
+
+`periodo` es un número de día (`LocalDate.toEpochDay()`, días desde 1970-01-01,
+según la fecha local):
 
 | Periodicidad | `periodo` |
 |--------------|-----------|
-| Diaria o días de la semana | El día |
-| Semanal | El lunes de esa semana |
-| Mensual | El día 1 del mes |
-| Una sola vez | 0 |
+| Diaria o días de la semana | `fecha.toEpochDay()` |
+| Semanal | `toEpochDay()` del lunes de esa semana |
+| Mensual | `toEpochDay()` del día 1 del mes |
+| Una sola vez | `0` |
 
 El ID de la ejecución impide que la tarea se complete dos veces en el periodo:
 
 | Alcance | `ejecucionId` |
 |---------|---------------|
-| Cada Gema (por defecto) | `tareaId_periodo_gemaId` |
-| Compartida | `tareaId_periodo` |
+| Cada Gema (por defecto) | `${tareaId}_${periodo}_${gemaId}` |
+| Compartida | `${tareaId}_${periodo}` |
 
 Las reglas exigen el formato que corresponde al `alcance` de la tarea.
 Las reglas rechazan periodos futuros (con un día de margen por zona horaria) y los
@@ -121,62 +168,73 @@ podría reclamar tareas sin hacer de esa ventana. Borrar una tarea la marca
 ### 4.4 Puntos y operaciones offline
 
 [Las transacciones de Firestore fallan sin conexión](https://firebase.google.com/docs/firestore/manage-data/transactions).
-Completar y canjear usan **batched writes**, que se encolan offline, y las reglas
-validan el resultado con `getAfter()`.
+Completar y canjear usan **batched writes** con `FieldValue.increment(...)`, que se
+encolan offline sin sobreescribir deltas concurrentes, y las reglas validan el
+resultado con `getAfter()`.
 
 | Operación | El batch escribe | La regla exige |
 |-----------|------------------|----------------|
-| Completar tarea | `ejecuciones/{id}` y `gemas/{gemaId}` | Tarea activa, periodo válido, no completada (ni reservada por otra Gema si es compartida); el saldo sube exactamente `tarea.puntos`. |
-| Canjear | crear `canjes/{id}` y actualizar `gemas/{gemaId}` | Canje nuevo; recompensa disponible y mismo precio; el saldo baja ese precio y queda `>= 0`. |
+| Completar tarea | `ejecuciones/{id}` y `gemas/{gemaId}` (`FieldValue.increment(+puntos)`, `ultimaOperacionTipo = "completar"`, `ultimaOperacionId = id`) | Gema activa y vinculada; tarea activa; periodo válido; no completada antes (ni reservada por otra Gema si es compartida); `puntosDisponibles` sube exactamente `tarea.puntos`. |
+| Canjear | crear `canjes/{id}` y actualizar `gemas/{gemaId}` (`FieldValue.increment(-precio)` en `puntosDisponibles`, `FieldValue.increment(+precio)` en `puntosGastados`, `ultimaOperacionTipo = "canje"`, `ultimaOperacionId = id`) | Gema activa y vinculada; canje nuevo (`!exists`); recompensa disponible y mismo precio; `puntosDisponibles` baja `precio` y queda `>= 0`; `puntosGastados` sube exactamente `precio`. |
 
-`ultimaOperacion` guarda el ID de la ejecución o del canje para que la regla sepa qué
-documento verificar. Boceto para completar una tarea (sin probar):
+Separar `ultimaOperacionTipo` (`"completar"` | `"canje"`) y `ultimaOperacionId`
+evita colisiones entre IDs de `ejecuciones/` y `canjes/` y simplifica la auditoría
+de las reglas. Boceto para completar una tarea (a validar con el emulador en Fase 2):
 
 ```
 match /zonas/{z}/gemas/{g} {
   allow update: if resource.data.dispositivoUid == request.auth.uid
+    && resource.data.activo == true
     && request.resource.data.diff(resource.data).affectedKeys()
-         .hasOnly(['puntosDisponibles', 'ultimaOperacion'])
-    && !yaCompletada(z)
-    && ejecucionDespues(z).data.gemaId == g
-    && ejecucionDespues(z).data.estado == 'completada'
+         .hasOnly(['puntosDisponibles', 'ultimaOperacionTipo', 'ultimaOperacionId', 'updatedAt'])
+    && request.resource.data.ultimaOperacionTipo == 'completar'
+    && !yaCompletada(z, request.resource.data.ultimaOperacionId)
+    && ejecucionDespues(z, request.resource.data.ultimaOperacionId).data.gemaId == g
+    && ejecucionDespues(z, request.resource.data.ultimaOperacionId).data.estado == 'completada'
     && request.resource.data.puntosDisponibles - resource.data.puntosDisponibles
-         == ejecucionDespues(z).data.puntos;
+         == ejecucionDespues(z, request.resource.data.ultimaOperacionId).data.puntos;
 }
 ```
 
-`yaCompletada` comprueba con `exists()` y `get()` si la ejecución indicada por
-`ultimaOperacion` ya estaba completada, y `ejecucionDespues` la lee con
-`getAfter()`. La regla de `ejecuciones` valida el periodo, que `puntos` coincida
-con la tarea y que solo pase a `completada` si en el mismo batch sube el saldo de
-esa Gema. La regla de `canjes` exige lo mismo con la bajada del saldo, para que un
-solo descuento no sirva para crear varios canjes.
+**Presupuesto de lecturas en reglas:** Firestore limita un batch a **20 llamadas**
+combinadas de `get()` / `exists()` / `getAfter()` (máximo 10 por documento). Cada
+batch de completar o canjear toca 2 documentos y debe mantenerse en <= 8–10 lecturas
+totales, evitando lecturas redundantes de `vinculos/{uid}` cuando `gemas/{g}.dispositivoUid == request.auth.uid` ya valida identidad y vigencia.
 
 Si dos Gemas completan la misma tarea compartida sin conexión, gana la que sincronice
-primero. A la otra se le rechaza la escritura, pierde los puntos que veía en local
-y la app le explica que alguien ya la había hecho.
+primero. A la otra se le rechaza la escritura, el SDK revierte el cambio local y la
+app muestra el aviso en `UiState.userMessage`.
 
 Reglas de implementación:
 
-- No hacer `await()` sobre escrituras: offline no terminan hasta que responde el servidor.
-- Observar el fallo de cada escritura. Si las reglas la rechazan al reconectar, el
-  SDK revierte el cambio local y la app lo muestra en `userMessage`.
-- Antes de cerrar sesión, esperar `waitForPendingWrites()` (avisando si no hay
-  red) y limpiar la persistencia.
+- **No hacer `await()` bloqueante sobre escrituras de negocio** (`completar`,
+  `canjear`, `iniciar`, crear/editar): offline no completan hasta reconectar.
+  Adjuntar `addOnFailureListener` para notificar fallos en `UiState.userMessage`
+  si las reglas rechazan el batch al reconectar.
+- **Cerrar sesión de forma segura:** cancelar primero los listeners activos (vía
+  `flatMapLatest` sobre el flujo de `FirebaseAuth`), esperar
+  `waitForPendingWrites()` con un timeout breve (avisando al usuario si está sin
+  conexión antes de descartar cambios pendientes) y ejecutar `auth.signOut()`.
+  *Nota del SDK:* `clearPersistence()` exige llamar antes a `firestore.terminate()`
+  e invalida la instancia singleton inyectada por Hilt; evitar `terminate()`/`clearPersistence()`
+  en caliente a menos que se reinicie el proceso o se gestione un proveedor recreable.
 
 La Gema puede marcar como completada una tarea que no hizo, igual que hoy. Las
 reglas protegen los montos, no la veracidad.
 
-### 4.5 Cambios visibles en la app
+### 4.5 Cambios visibles en la app y Navigation 3
 
 | Se quita | Se agrega |
 |----------|-----------|
-| Opción Gema en el registro | "Soy Gema: escanear QR" en el login |
+| Opción Gema en el registro (`RegisterScreen`) | Botón "Soy Gema: escanear QR" en `LoginScreen` |
 | `ZoneAccessScreen`, unirse y salir de zona | Gestión de Gemas del tutor: crear, ver, mostrar QR, desvincular, desactivar |
-| Código de acceso de la zona (ver y regenerar) | Selección de periodicidad (diaria) y alcance (cada Gema) al crear una tarea |
-| | Aviso al cerrar sesión como Gema: se necesita otro QR |
+| Código de acceso de la zona (ver y regenerar) | Selección de periodicidad (diaria por defecto) y alcance (cada Gema por defecto) al crear/editar una tarea |
+| | Aviso de confirmación al cerrar sesión como Gema: se necesitará otro QR |
 
-Registrar un tutor crea en un batch su usuario y su zona.
+En **Navigation 3**, se actualizan `Screen.kt` (retirar `Screen.ZoneAccess`, agregar
+`Screen.ScanQr` y `Screen.GestionGemas` implementando `NavKey`, junto con
+`showsBottomBar` e `isAllowedFor`), `TaskTallyNavDisplay.kt` y las pruebas
+`TaskTallyNavigatorTest` y `BottomNavBarAndNav3UiTest`.
 
 ## 5. Fases
 
@@ -186,42 +244,47 @@ la app de `master` estará incompleta.
 
 | Fase | Trabajo | Salida |
 |------|---------|--------|
-| 0. Preparación | Proyectos Firebase de desarrollo y producción, `google-services.json`, habilitar email y anónimo. Comprobar la compatibilidad de Firebase con Kotlin 2.0.21 ([otro proyecto tuvo que actualizar](https://github.com/alexandreffaria/tem-sinal/pull/240)): fijar un BoM compatible o actualizar Kotlin, KSP y Hilt. Usar los módulos principales, porque [los `-ktx` ya no se publican](https://firebase.google.com/docs/android/kotlin-migration). | `assembleDebug` y `assembleRelease` pasan con Auth y Firestore. |
-| 1. IDs | Cambiar `userId`, `gemaId`, `mentorId`, `zoneId` y `remoteId` de `Int` a `String`. | Compila y pasan las pruebas. |
-| 2. Reglas | `firestore.rules`, índices, `firestore-tests/` y el job `firestore-rules` en el CI (el que se omitió en el PR #2). | Las pruebas negativas de la sección 6 pasan. |
-| 3. Tutor | Auth con email, creación de zona, repositorio de zonas. Quitar `getAccessToken()`. | Registro, login y sesión persistente. |
-| 4. Gemas y QR | Gestión de Gemas, invitaciones, escáner, sesión anónima y navegación por tipo de cuenta. | Un dispositivo se vincula escaneando el QR de otro. |
-| 5. Tareas y puntos | Tareas con periodicidad, recompensas y canjes repetibles (se quita el estado `canjeada`) con listeners (`callbackFlow`). Mapeo explícito sin `toObject()`, para no depender de reflexión con R8. | Flujos completos, incluido completar y canjear en modo avión y reconectar. |
-| 6. Limpieza | Borrar `data/remote/`, `data/local/`, mappers de DTO y entidad, `ApiModule`, `DatabaseModule`, `SyncScheduler`, WorkManager, y las dependencias Retrofit, Moshi, OkHttp, Room, startup y DataStore. Activar App Check (primero en monitoreo). Actualizar `android-kotlin-dev.md` y el README. | No queda código de la API. |
+| 0. Preparación | Crear proyectos Firebase de desarrollo y producción, habilitar Auth (Email y Anónimo) y Firestore. Añadir `google-services:4.4.3`, `firebase-bom:34.4.0` (`firebase-auth`, `firebase-firestore`, `firebase-appcheck-debug`/`playintegrity`), `kotlinx-coroutines-play-services:1.10.2` y `turbine:1.2.1` en `libs.versions.toml`. Crear `di/FirebaseModule.kt`, `AppCheckInitializer` (`src/debug` + `src/release`) y configurar persistencia offline en `TaskTallyApplication`. Definir estrategia de `google-services.json` para CI (flavors `dev`/`prod` o `src/debug` + `src/release`, o secreto en GitHub Actions). | `lintDebug`, `testDebugUnitTest`, `assembleDebug` y `assembleRelease` (R8) pasan en JDK 25 con Auth y Firestore inicializados. |
+| 1. IDs | Cambiar `userId`, `gemaId`, `mentorId`, `zoneId` y `remoteId` de `Int` a `String` en `domain/`, `data/` y `presentation/`. | Compila y pasan las pruebas. |
+| 2. Reglas | Añadir `firebase.json` (emulador Firestore en `127.0.0.1:8080`, `singleProjectMode: true`), `firestore.rules` (con validación estricta `hasOnly` + límites de tamaño), `firestore.indexes.json` y `firestore-tests/` (`@firebase/rules-unit-testing ^4.0.1`, `firebase ^11.2.0`, `firebase-tools ^14.0.0`, `mocha ^10.8.2`). Agregar el job `firestore-rules` en `.github/workflows/android-ci.yml` con **JDK 21 + Node 22** y resumen en `$GITHUB_STEP_SUMMARY`. | Todas las pruebas negativas y positivas de la sección 6 pasan en local y CI. |
+| 3. Tutor | `FirebaseAuth` con email/contraseña, creación atómica (e idempotente) de `usuarios/{uid}` + `zonas/{zonaId}`, repositorio de zonas en Firestore con `*Mapper` explícito. Quitar `getAccessToken()`. | Registro, login, recuperación idempotente y sesión persistente. |
+| 4. Gemas y QR | Gestión de Gemas del tutor, generación de QR (`zxing:core`), `QrScannerClient` (`play-services-code-scanner:16.1.0`), vinculación anónima atómica y actualización de rutas en Navigation 3. | Un dispositivo se vincula escaneando el QR de otro y pierde acceso al desvincularse. |
+| 5. Tareas y puntos | `PeriodoCalculator` puro en `domain/`, tareas con periodicidad y alcance, recompensas y canjes repetibles (retirar estado `canjeada`) con listeners (`callbackFlow`), `FieldValue.increment(...)` y `hasPendingWrites()`. Mapeo explícito sin `toObject()`. | Flujos completos, incluido completar y canjear en modo avión y reconectar. |
+| 6. Limpieza | Borrar `data/remote/`, `data/local/`, mappers de DTO y entidad, `ApiModule`, `DatabaseModule`, `SyncScheduler`, WorkManager, y las dependencias Retrofit, Moshi (`moshi` + `moshi-kotlin-codegen`), OkHttp, Room, startup y DataStore. Activar App Check en Enforcement tras validar monitoreo. Actualizar `android-kotlin-dev.md` y el README. | No queda código de la API ni de Room; `assembleRelease` con R8 en verde. |
 
 ## 6. Pruebas
 
-Las reglas deben rechazar, con una prueba por caso:
+### Reglas de Firestore (`firestore-tests/` en emulador)
+Siguiendo el setup de FacturaGo (`firebase emulators:exec --only firestore --project tasktally-test "mocha --timeout 20000 rules.test.js"`), las reglas deben rechazar, con una prueba por caso:
 
 - Leer o escribir en una zona ajena.
-- Listar invitaciones; usar una vencida, ya usada o de otra Gema.
-- Que un dispositivo desvinculado siga leyendo.
-- Que una Gema cree tareas, recompensas o Gemas.
+- Listar invitaciones; usar una vencida, ya usada o de otra Gema; reutilizar un token sin borrarlo en el mismo batch.
+- Que un dispositivo desvinculado (`dispositivoUid` cambiado o `null`) o una Gema inactiva (`activo == false`) siga leyendo o escribiendo.
+- Que una Gema cree o modifique tareas, recompensas o Gemas.
 - Sumar puntos sin completar una tarea, o completarla dos veces en un periodo.
-- Completar un periodo futuro, vencido o una tarea inactiva.
-- Usar un ID de ejecución que no corresponda al alcance, o completar la reservada por otra Gema.
-- Canjear sin saldo, o crear dos canjes con un solo descuento.
+- Completar un periodo futuro, vencido (> 7 días) o una tarea inactiva.
+- Usar un ID de ejecución que no corresponda al alcance, o completar una tarea compartida reservada por otra Gema.
+- Canjear sin saldo, no incrementar `puntosGastados` en el mismo monto, o crear dos canjes con un solo descuento.
+- Inyectar campos desconocidos o superar límites de longitud en textos (`hasOnly` y `size()`).
 
-En la app: se eliminan `AuthInterceptorTest`, `TokenAuthenticatorTest`,
-`RemoteDataSourceTest` y `MoshiCodegenTest`; las 4 pruebas de repositorios se
-reescriben contra el emulador o con fakes; el escáner va detrás de una interfaz
-para probar la vinculación sin cámara.
+### App Android (JUnit + Turbine + Robolectric + JaCoCo)
+- **Se eliminan:** `AuthInterceptorTest`, `TokenAuthenticatorTest`, `RemoteDataSourceTest` y `MoshiCodegenTest`.
+- **Se agregan:** pruebas unitarias puras de `PeriodoCalculator` (límites de día, lunes semanal, día 1 del mes, años bisiestos, una sola vez y margen de zona horaria), pruebas de `callbackFlow` con **Turbine** y pruebas de vinculación QR con un fake de `QrScannerClient`.
+- **Se actualizan:** las 4 suites de repositorios (contra fakes o Firestore Emulator), los ViewModels impactados y los **Compose UI tests con Robolectric** (`LoginScreenUiTest`, `RegisterScreenUiTest`, `GemaTiendaScreenUiTest`, `BottomNavBarAndNav3UiTest`).
+- **CI:** el job `build` corre en **JDK 25** (tests Android + JaCoCo + R8) y el job `firestore-rules` corre en **JDK 21 + Node 22**, ambos publicando resultados en `$GITHUB_STEP_SUMMARY`.
 
 ## 7. Riesgos
 
 | Riesgo | Mitigación |
 |--------|-----------|
-| Incompatibilidad de Kotlin con Firebase | Fase 0, antes de cualquier otro cambio |
-| Reglas permisivas permiten inventar puntos | Pruebas negativas de la fase 2 |
-| Dos Gemas completan la misma tarea compartida sin conexión | Gana la primera en sincronizar; avisar a la otra |
-| Cálculo de periodos con errores de zona horaria | Lógica pura en `domain/` con pruebas en límites de día, semana y mes |
-| Escritura offline rechazada sin que el usuario lo note | Manejo de fallos y prueba en modo avión |
-| Alguien fotografía el QR | Un solo uso, 10 minutos, el tutor ve si quedó vinculado |
-| Gema sin Google Play Services | El escáner y Play Integrity no funcionarán; confirmar los dispositivos objetivo |
-| Superar la cuota gratuita | Listeners acotados por zona y fecha; alertas de uso |
+| `google-services.json` faltante en GitHub Actions | Definir estrategia (`dev` versionado o secreto en CI) en Fase 0 |
+| Límite de 20 llamadas `get()`/`exists()`/`getAfter()` por batch en Security Rules | Diseñar reglas con <= 10 lecturas por batch y validarlo en `firestore-tests/` |
+| Reglas permisivas permiten inventar puntos o duplicar canjes | Pruebas negativas exhaustivas de la Fase 2 + `ultimaOperacionTipo`/`Id` + `hasOnly` |
+| Dos Gemas completan la misma tarea compartida sin conexión | Gana la primera en sincronizar; revertir local y avisar en `userMessage` |
+| Cálculo de periodos con errores de zona horaria o cambio de mes/año | Lógica pura en `domain/` con tests unitarios en bordes |
+| `clearPersistence()` en caliente tras `terminate()` rompe singleton de Hilt | No destruir el singleton en logout; cancelar listeners y hacer `waitForPendingWrites()` con timeout |
+| Cuenta de tutor huérfana si falla el batch tras `createUserWithEmailAndPassword` | Recuperación idempotente al iniciar sesión si falta `usuarios/{uid}` |
+| Alguien fotografía el QR | Un solo uso (`!existsAfter`), 10 minutos, el tutor ve si quedó vinculado |
+| Gema sin Google Play Services | El escáner y Play Integrity no funcionarán; validar disponibilidad con aviso claro |
+| Superar la cuota gratuita | Listeners acotados por zona y periodo; alertas de uso |
 | Datos de menores | Guardar solo el nombre de la Gema y revisar la política de privacidad |
