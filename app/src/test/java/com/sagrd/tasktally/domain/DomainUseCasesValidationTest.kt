@@ -1,14 +1,14 @@
 package com.sagrd.tasktally.domain
 
 import com.sagrd.tasktally.domain.common.Resource
+import com.sagrd.tasktally.domain.models.LoginResult
 import com.sagrd.tasktally.domain.models.RecompensaMentor
-import com.sagrd.tasktally.domain.models.RegisterResult
 import com.sagrd.tasktally.domain.models.TareaMentor
 import com.sagrd.tasktally.domain.repository.AuthRepository
 import com.sagrd.tasktally.domain.repository.GemaRepository
 import com.sagrd.tasktally.domain.repository.MentorRepository
 import com.sagrd.tasktally.domain.sync.SyncScheduler
-import com.sagrd.tasktally.domain.usecases.auth.RegisterUseCase
+import com.sagrd.tasktally.domain.usecases.auth.SignInWithGoogleUseCase
 import com.sagrd.tasktally.domain.usecases.gema.tienda.CanjearRecompensaUseCase
 import com.sagrd.tasktally.domain.usecases.mentor.recompensa.CreateRecompensaMentorLocalUseCase
 import com.sagrd.tasktally.domain.usecases.mentor.tarea.CreateTareaMentorLocalUseCase
@@ -34,18 +34,20 @@ class DomainUseCasesValidationTest {
     }
 
     @Test
-    fun `registerUseCase valida email sin depender de Android Patterns`() = runTest {
+    fun `signInWithGoogleUseCase rechaza token vacio y delega token valido`() = runTest {
         val repo = mockk<AuthRepository>()
-        coEvery { repo.register(any(), any(), any(), any()) } returns Resource.Success(
-            RegisterResult(message = "ok", userId = "1", role = "mentor")
+        coEvery { repo.signInWithGoogle("id-token-123") } returns Resource.Success(
+            LoginResult(userId = "uid-1", username = "Tutor", role = "mentor")
         )
-        val useCase = RegisterUseCase(repo)
+        val useCase = SignInWithGoogleUseCase(repo)
 
-        val invalid = useCase("usuario", "123456", "123456", "correo-invalido", "mentor")
+        val invalid = useCase("   ")
         assertTrue(invalid is Resource.Error)
+        coVerify(exactly = 0) { repo.signInWithGoogle(any()) }
 
-        val valid = useCase("usuario", "123456", "123456", "usuario@dominio.com", "mentor")
+        val valid = useCase("  id-token-123  ")
         assertTrue(valid is Resource.Success)
+        coVerify(exactly = 1) { repo.signInWithGoogle("id-token-123") }
     }
 
     @Test(expected = IllegalArgumentException::class)

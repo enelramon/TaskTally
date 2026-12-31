@@ -4,6 +4,8 @@ import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
+import com.sagrd.tasktally.data.firebase.CredentialStateClearer
+import com.sagrd.tasktally.data.firebase.GoogleCredentialStateClearer
 import com.sagrd.tasktally.data.remote.sync.WorkManagerSyncScheduler
 import com.sagrd.tasktally.data.repositories.AuthRepositoryImpl
 import com.sagrd.tasktally.data.repositories.GemaRepositoryImpl
@@ -49,4 +51,10 @@ abstract class RepositoryModule {
     abstract fun bindSyncScheduler(
         impl: WorkManagerSyncScheduler
     ): SyncScheduler
+
+    @Binds
+    @Singleton
+    abstract fun bindCredentialStateClearer(
+        impl: GoogleCredentialStateClearer
+    ): CredentialStateClearer
 }

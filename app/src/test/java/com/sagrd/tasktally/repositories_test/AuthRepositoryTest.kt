@@ -1,590 +1,260 @@
 package com.sagrd.tasktally.repositories_test
 
-import androidx.arch.core.executor.testing.InstantTaskExecutorRule
-import com.sagrd.tasktally.data.local.preferences.AuthPreferencesManager
-import com.sagrd.tasktally.data.remote.AuthApi
-import com.sagrd.tasktally.data.remote.AuthRemoteDataSource
-import com.sagrd.tasktally.data.remote.DTOs.auth.AssignRoleRequest
-import com.sagrd.tasktally.data.remote.DTOs.auth.LoginResponse
-import com.sagrd.tasktally.data.remote.DTOs.auth.RefreshTokenResponse
-import com.sagrd.tasktally.data.remote.DTOs.auth.RegisterRequest
-import com.sagrd.tasktally.data.remote.DTOs.auth.RegisterResponse
-import com.sagrd.tasktally.data.remote.DTOs.auth.UserInfo
-import com.sagrd.tasktally.domain.common.Resource
+import android.app.Application
+import app.cash.turbine.test
+import com.google.android.gms.tasks.Tasks
+import com.google.firebase.auth.AuthCredential
+import com.google.firebase.auth.AuthResult
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.crashlytics.FirebaseCrashlytics
+import com.google.firebase.firestore.CollectionReference
+import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.EventListener
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.SnapshotMetadata
+import com.google.firebase.firestore.WriteBatch
+import com.sagrd.tasktally.data.firebase.CredentialStateClearer
+import com.sagrd.tasktally.data.firebase.mapper.UsuarioFirestoreMapper
 import com.sagrd.tasktally.data.repositories.AuthRepositoryImpl
+import com.sagrd.tasktally.domain.common.Resource
 import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import io.mockk.mockkStatic
+import io.mockk.slot
+import io.mockk.unmockkStatic
+import io.mockk.verify
 import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
-import retrofit2.Response
-import kotlin.test.Test
-import io.mockk.*
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
-import okhttp3.MediaType.Companion.toMediaTypeOrNull
-import okhttp3.ResponseBody.Companion.toResponseBody
-import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
-import java.io.IOException
-
-@ExperimentalCoroutinesApi
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
 class AuthRepositoryTest {
 
-    @get:Rule
-    val instantExecutorRule = InstantTaskExecutorRule()
-
+    private lateinit var auth: FirebaseAuth
+    private lateinit var firestore: FirebaseFirestore
+    private lateinit var crashlytics: FirebaseCrashlytics
+    private lateinit var credentialStateClearer: CredentialStateClearer
     private lateinit var repository: AuthRepositoryImpl
-    private lateinit var authApi: AuthApi
-    private lateinit var authPreferencesManager: AuthPreferencesManager
+
+    private lateinit var usuariosCollection: CollectionReference
+    private lateinit var zonasCollection: CollectionReference
+    private lateinit var usuarioDocRef: DocumentReference
+    private lateinit var zonaDocRef: DocumentReference
+    private lateinit var batch: WriteBatch
+    private lateinit var authCredential: AuthCredential
 
     @Before
     fun setup() {
-        authApi = mockk(relaxed = true)
-        authPreferencesManager = mockk(relaxed = true)
-        repository = AuthRepositoryImpl(AuthRemoteDataSource(authApi), authPreferencesManager)
+        mockkStatic(GoogleAuthProvider::class)
+        authCredential = mockk(relaxed = true)
+        every { GoogleAuthProvider.getCredential(any(), any()) } returns authCredential
+
+        auth = mockk(relaxed = true)
+        firestore = mockk(relaxed = true)
+        crashlytics = mockk(relaxed = true)
+        credentialStateClearer = mockk(relaxed = true)
+        coEvery { credentialStateClearer.clear() } returns Result.success(Unit)
+
+        usuariosCollection = mockk(relaxed = true)
+        zonasCollection = mockk(relaxed = true)
+        usuarioDocRef = mockk(relaxed = true)
+        zonaDocRef = mockk(relaxed = true)
+        batch = mockk(relaxed = true)
+
+        every { firestore.collection("usuarios") } returns usuariosCollection
+        every { firestore.collection("zonas") } returns zonasCollection
+        every { usuariosCollection.document(any()) } returns usuarioDocRef
+        every { zonasCollection.document() } returns zonaDocRef
+        every { zonaDocRef.id } returns "zona-gen-1"
+        every { firestore.batch() } returns batch
+        every { batch.set(any(), any()) } returns batch
+        every { batch.commit() } returns Tasks.forResult(null)
+
+        repository = AuthRepositoryImpl(
+            auth = auth,
+            firestore = firestore,
+            crashlytics = crashlytics,
+            credentialStateClearer = credentialStateClearer
+        )
     }
 
-    // region Login Tests
+    @After
+    fun tearDown() {
+        unmockkStatic(GoogleAuthProvider::class)
+    }
+
     @Test
-    fun `login retorna Success cuando API responde correctamente`() = runTest {
-        // Given
-        val username = "testUser"
-        val password = "testPassword"
-        val userInfo = UserInfo(
-            userId = 1,
-            userName = username,
-            email = "test@test.com",
-            role = "mentor",
-            mentorId = 1,
-            gemaId = null,
-            zoneId = 1,
-            puntosDisponibles = 100,
-            puntosGastados = 50
-        )
-        val loginResponse = LoginResponse(
-            success = true,
-            message = "Login successful",
-            token = "access_token_123",
-            refreshToken = "refresh_token_123",
-            expiresAt = "2024-12-31T23:59:59",
-            user = userInfo
-        )
+    fun `primer login con Google crea usuario y zona en batch atomico`() = runTest {
+        val firebaseUser = mockk<FirebaseUser> {
+            every { uid } returns "uid-tutor-1"
+            every { displayName } returns "Enel Almonte"
+            every { email } returns "enel@test.com"
+        }
+        val authResult = mockk<AuthResult> { every { user } returns firebaseUser }
+        val emptySnapshot = mockk<DocumentSnapshot> { every { exists() } returns false }
 
-        coEvery { authApi.login(any()) } returns Response.success(loginResponse)
-        coEvery {
-            authPreferencesManager.saveAuthData(
-                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()
-            )
-        } just Runs
+        every { auth.signInWithCredential(authCredential) } returns Tasks.forResult(authResult)
+        every { usuarioDocRef.get() } returns Tasks.forResult(emptySnapshot)
 
-        // When
-        val result = repository.login(username, password)
+        val result = repository.signInWithGoogle("valid-id-token")
 
-        // Then
         assertTrue(result is Resource.Success)
-        assertEquals("1", (result as Resource.Success).data?.userId)
-        assertEquals(username, result.data?.username)
-        assertEquals("mentor", result.data?.role)
-        coVerify {
-            authPreferencesManager.saveAuthData(
-                accessToken = "access_token_123",
-                refreshToken = "refresh_token_123",
-                userId = 1,
-                username = username,
-                email = "test@test.com",
-                expiresAt = "2024-12-31T23:59:59",
-                role = "mentor",
-                mentorId = 1,
-                gemaId = null,
-                zoneId = 1,
-                puntosDisponibles = 100,
-                puntosGastados = 50
-            )
+        val data = (result as Resource.Success).data!!
+        assertEquals("uid-tutor-1", data.userId)
+        assertEquals("Enel Almonte", data.username)
+        assertEquals("mentor", data.role)
+
+        verify(exactly = 1) { batch.set(usuarioDocRef, any()) }
+        verify(exactly = 1) { batch.set(zonaDocRef, any()) }
+        verify(exactly = 1) { batch.commit() }
+        verify { crashlytics.setUserId("uid-tutor-1") }
+    }
+
+    @Test
+    fun `login de tutor existente no crea nuevo batch y conserva nombre guardado`() = runTest {
+        val firebaseUser = mockk<FirebaseUser> {
+            every { uid } returns "uid-tutor-2"
+            every { displayName } returns "Otro Nombre"
+        }
+        val authResult = mockk<AuthResult> { every { user } returns firebaseUser }
+        val metadata = mockk<SnapshotMetadata> { every { hasPendingWrites() } returns false }
+        val existingSnapshot = mockk<DocumentSnapshot> {
+            every { exists() } returns true
+            every { id } returns "uid-tutor-2"
+            every { getString(UsuarioFirestoreMapper.Fields.NOMBRE) } returns "Nombre Guardado"
+            every { getString(UsuarioFirestoreMapper.Fields.ZONA_ID) } returns "zona-existente"
+            every { this@mockk.metadata } returns metadata
+        }
+
+        every { auth.signInWithCredential(authCredential) } returns Tasks.forResult(authResult)
+        every { usuarioDocRef.get() } returns Tasks.forResult(existingSnapshot)
+
+        val result = repository.signInWithGoogle("valid-id-token")
+
+        assertTrue(result is Resource.Success)
+        assertEquals("Nombre Guardado", (result as Resource.Success).data?.username)
+        verify(exactly = 0) { firestore.batch() }
+    }
+
+    @Test
+    fun `displayName vacio usa Tutor como respaldo al aprovisionar`() = runTest {
+        val firebaseUser = mockk<FirebaseUser> {
+            every { uid } returns "uid-tutor-3"
+            every { displayName } returns "   "
+        }
+        val authResult = mockk<AuthResult> { every { user } returns firebaseUser }
+        val emptySnapshot = mockk<DocumentSnapshot> { every { exists() } returns false }
+
+        every { auth.signInWithCredential(authCredential) } returns Tasks.forResult(authResult)
+        every { usuarioDocRef.get() } returns Tasks.forResult(emptySnapshot)
+
+        val result = repository.signInWithGoogle("valid-id-token")
+
+        assertTrue(result is Resource.Success)
+        assertEquals("Tutor", (result as Resource.Success).data?.username)
+    }
+
+    @Test
+    fun `signInWithGoogle devuelve Error cuando el batch de aprovisionamiento falla`() = runTest {
+        val firebaseUser = mockk<FirebaseUser> {
+            every { uid } returns "uid-tutor-4"
+            every { displayName } returns "Tutor"
+        }
+        val authResult = mockk<AuthResult> { every { user } returns firebaseUser }
+        val emptySnapshot = mockk<DocumentSnapshot> { every { exists() } returns false }
+        val fsError = FirebaseFirestoreException(
+            "Unavailable",
+            FirebaseFirestoreException.Code.UNAVAILABLE
+        )
+
+        every { auth.signInWithCredential(authCredential) } returns Tasks.forResult(authResult)
+        every { usuarioDocRef.get() } returns Tasks.forResult(emptySnapshot)
+        every { batch.commit() } returns Tasks.forException(fsError)
+
+        val result = repository.signInWithGoogle("valid-id-token")
+
+        assertTrue(result is Resource.Error)
+        assertEquals("Servicio temporalmente no disponible. Intenta de nuevo.", result.message)
+    }
+
+    @Test
+    fun `isLoggedIn y getCurrentUser reaccionan a cambios de FirebaseAuth`() = runTest {
+        val listenerSlot = slot<FirebaseAuth.AuthStateListener>()
+        val registration = mockk<ListenerRegistration>(relaxed = true)
+        val userListenerSlot = slot<EventListener<DocumentSnapshot>>()
+        val firebaseUser = mockk<FirebaseUser> {
+            every { uid } returns "uid-live"
+            every { isAnonymous } returns false
+            every { email } returns "live@test.com"
+            every { displayName } returns "Live Tutor"
+        }
+        val metadata = mockk<SnapshotMetadata> { every { hasPendingWrites() } returns false }
+        val snap = mockk<DocumentSnapshot> {
+            every { exists() } returns true
+            every { id } returns "uid-live"
+            every { getString(UsuarioFirestoreMapper.Fields.NOMBRE) } returns "Live Tutor"
+            every { getString(UsuarioFirestoreMapper.Fields.ZONA_ID) } returns "zona-live"
+            every { this@mockk.metadata } returns metadata
+        }
+
+        every { auth.addAuthStateListener(capture(listenerSlot)) } answers {
+            every { auth.currentUser } returns null
+            listenerSlot.captured.onAuthStateChanged(auth)
+        }
+        every { usuarioDocRef.addSnapshotListener(capture(userListenerSlot)) } answers {
+            userListenerSlot.captured.onEvent(snap, null)
+            registration
+        }
+
+        repository.isLoggedIn().test {
+            assertFalse(awaitItem())
+            every { auth.currentUser } returns firebaseUser
+            listenerSlot.captured.onAuthStateChanged(auth)
+            assertTrue(awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        repository.getCurrentUser().test {
+            val empty = awaitItem()
+            assertEquals(null, empty.userId)
+            every { auth.currentUser } returns firebaseUser
+            listenerSlot.captured.onAuthStateChanged(auth)
+            val logged = awaitItem()
+            assertEquals("uid-live", logged.userId)
+            assertEquals("Live Tutor", logged.username)
+            assertEquals("mentor", logged.role)
+            assertEquals("zona-live", logged.zoneId)
+            cancelAndIgnoreRemainingEvents()
         }
     }
 
     @Test
-    fun `login retorna Error cuando success es false`() = runTest {
-        // Given
-        val loginResponse = LoginResponse(
-            success = false,
-            message = "Invalid credentials",
-            token = null,
-            refreshToken = null,
-            expiresAt = null,
-            user = null
-        )
+    fun `logout espera escrituras pendientes limpia Crashlytics y credenciales sin terminate`() = runTest {
+        every { firestore.waitForPendingWrites() } returns Tasks.forResult(null)
 
-        coEvery { authApi.login(any()) } returns Response.success(loginResponse)
-
-        // When
-        val result = repository.login("user", "wrongPassword")
-
-        // Then
-        assertTrue(result is Resource.Error)
-        assertEquals("Invalid credentials", (result as Resource.Error).message)
-        coVerify(exactly = 0) {
-            authPreferencesManager.saveAuthData(
-                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()
-            )
-        }
-    }
-
-    @Test
-    fun `login retorna Error cuando API falla`() = runTest {
-        // Given
-        coEvery { authApi.login(any()) } returns Response.error(
-            401,
-            "Unauthorized".toResponseBody("text/plain".toMediaTypeOrNull())
-        )
-
-        // When
-        val result = repository.login("user", "password")
-
-        // Then
-        assertTrue(result is Resource.Error)
-        assertEquals("Usuario o contraseña incorrectos.", (result as Resource.Error).message)
-    }
-
-    @Test
-    fun `login retorna Error cuando hay excepcion`() = runTest {
-        // Given
-        coEvery { authApi.login(any()) } throws IOException("Network unavailable")
-
-        // When
-        val result = repository.login("user", "password")
-
-        // Then
-        assertTrue(result is Resource.Error)
-        assertEquals(
-            "No se pudo conectar con el servidor. Verifica tu conexión.",
-            (result as Resource.Error).message
-        )
-    }
-    // endregion
-
-    // region Register Tests
-    @Test
-    fun `register retorna Success cuando API responde correctamente`() = runTest {
-        // Given
-        val registerResponse = RegisterResponse(
-            success = true,
-            message = "Registration successful",
-            userId = 1,
-            role = "mentor",
-            zoneId = 1,
-            zoneName = "Mi Zona",
-            joinCode = "ABC123"
-        )
-
-        coEvery { authApi.register(any()) } returns Response.success(registerResponse)
-
-        // When
-        val result = repository.register("newUser", "password123", "email@test.com", "mentor")
-
-        // Then
-        assertTrue(result is Resource.Success)
-        assertEquals("Registration successful", (result as Resource.Success).data?.message)
-        assertEquals("1", result.data?.userId)
-        assertEquals("mentor", result.data?.role)
-        assertEquals("1", result.data?.zoneId)
-        assertEquals("Mi Zona", result.data?.zoneName)
-        assertEquals("ABC123", result.data?.joinCode)
-    }
-
-    @Test
-    fun `register retorna Success para gema sin zona`() = runTest {
-        // Given
-        val registerResponse = RegisterResponse(
-            success = true,
-            message = "Registration successful",
-            userId = 2,
-            role = "gema",
-            zoneId = null,
-            zoneName = null,
-            joinCode = null
-        )
-
-        coEvery { authApi.register(any()) } returns Response.success(registerResponse)
-
-        // When
-        val result = repository.register("gemaUser", "password123", "gema@test.com", "gema")
-
-        // Then
-        assertTrue(result is Resource.Success)
-        assertEquals("gema", (result as Resource.Success).data?.role)
-        assertNull(result.data?.zoneId)
-        assertNull(result.data?.zoneName)
-        assertNull(result.data?.joinCode)
-    }
-
-    @Test
-    fun `register retorna Error cuando success es false`() = runTest {
-        // Given
-        val registerResponse = RegisterResponse(
-            success = false,
-            message = "Username already exists",
-            userId = null,
-            role = null,
-            zoneId = null,
-            zoneName = null,
-            joinCode = null
-        )
-
-        coEvery { authApi.register(any()) } returns Response.success(registerResponse)
-
-        // When
-        val result = repository.register("existingUser", "password", null, "mentor")
-
-        // Then
-        assertTrue(result is Resource.Error)
-        assertEquals("Username already exists", (result as Resource.Error).message)
-    }
-
-    @Test
-    fun `register retorna Error cuando API falla`() = runTest {
-        // Given
-        coEvery { authApi.register(any()) } returns Response.error(
-            500,
-            "Server Error".toResponseBody("text/plain".toMediaTypeOrNull())
-        )
-
-        // When
-        val result = repository.register("user", "password", "email@test.com", "mentor")
-
-        // Then
-        assertTrue(result is Resource.Error)
-        assertEquals("Error del servidor. Intenta más tarde.", (result as Resource.Error).message)
-    }
-
-    @Test
-    fun `register retorna Error cuando hay excepcion`() = runTest {
-        // Given
-        coEvery { authApi.register(any()) } throws IOException("Network unavailable")
-
-        // When
-        val result = repository.register("user", "password", null, "gema")
-
-        // Then
-        assertTrue(result is Resource.Error)
-        assertEquals(
-            "No se pudo conectar con el servidor. Verifica tu conexión.",
-            (result as Resource.Error).message
-        )
-    }
-
-    @Test
-    fun `register envia request con datos correctos`() = runTest {
-        // Given
-        val requestSlot = slot<RegisterRequest>()
-        val registerResponse = RegisterResponse(
-            success = true,
-            message = "OK",
-            userId = 1,
-            role = "mentor",
-            zoneId = 1,
-            zoneName = "Zona",
-            joinCode = "CODE"
-        )
-
-        coEvery { authApi.register(capture(requestSlot)) } returns Response.success(registerResponse)
-
-        // When
-        repository.register("testUser", "testPass", "test@email.com", "mentor")
-
-        // Then
-        assertEquals("testUser", requestSlot.captured.userName)
-        assertEquals("testPass", requestSlot.captured.password)
-        assertEquals("test@email.com", requestSlot.captured.email)
-        assertEquals("mentor", requestSlot.captured.role)
-    }
-    // endregion
-
-    // region RefreshToken Tests
-    @Test
-    fun `refreshToken retorna Success cuando API responde correctamente`() = runTest {
-        // Given
-        val refreshResponse = RefreshTokenResponse(
-            success = true,
-            token = "new_access_token",
-            refreshToken = "new_refresh_token",
-            expiresAt = "2024-12-31T23:59:59"
-        )
-
-        coEvery { authPreferencesManager.refreshToken } returns flowOf("old_refresh_token")
-        coEvery { authApi.refreshToken(any()) } returns Response.success(refreshResponse)
-        coEvery { authPreferencesManager.updateTokens(any(), any(), any()) } just Runs
-
-        // When
-        val result = repository.refreshToken()
-
-        // Then
-        assertTrue(result is Resource.Success)
-        coVerify {
-            authPreferencesManager.updateTokens(
-                accessToken = "new_access_token",
-                refreshToken = "new_refresh_token",
-                expiresAt = "2024-12-31T23:59:59"
-            )
-        }
-    }
-
-    @Test
-    fun `refreshToken retorna Error cuando no hay refresh token disponible`() = runTest {
-        // Given
-        coEvery { authPreferencesManager.refreshToken } returns flowOf(null)
-
-        // When
-        val result = repository.refreshToken()
-
-        // Then
-        assertTrue(result is Resource.Error)
-        assertEquals("No refresh token available", (result as Resource.Error).message)
-    }
-
-    @Test
-    fun `refreshToken retorna Error cuando refresh token esta vacio`() = runTest {
-        // Given
-        coEvery { authPreferencesManager.refreshToken } returns flowOf("")
-
-        // When
-        val result = repository.refreshToken()
-
-        // Then
-        assertTrue(result is Resource.Error)
-        assertEquals("No refresh token available", (result as Resource.Error).message)
-    }
-
-    @Test
-    fun `refreshToken retorna Error cuando API falla`() = runTest {
-        // Given
-        coEvery { authPreferencesManager.refreshToken } returns flowOf("valid_token")
-        coEvery { authApi.refreshToken(any()) } returns Response.error(
-            401,
-            "Token expired".toResponseBody("text/plain".toMediaTypeOrNull())
-        )
-
-        // When
-        val result = repository.refreshToken()
-
-        // Then
-        assertTrue(result is Resource.Error)
-        assertEquals("Usuario o contraseña incorrectos.", (result as Resource.Error).message)
-    }
-
-    @Test
-    fun `refreshToken retorna Error cuando success es false`() = runTest {
-        // Given
-        val refreshResponse = RefreshTokenResponse(
-            success = false,
-            token = null,
-            refreshToken = null,
-            expiresAt = null
-        )
-
-        coEvery { authPreferencesManager.refreshToken } returns flowOf("old_token")
-        coEvery { authApi.refreshToken(any()) } returns Response.success(refreshResponse)
-
-        // When
-        val result = repository.refreshToken()
-
-        // Then
-        assertTrue(result is Resource.Error)
-        assertEquals("Token refresh failed", (result as Resource.Error).message)
-    }
-    // endregion
-
-    // region Logout Tests
-    @Test
-    fun `logout limpia datos de autenticacion exitosamente`() = runTest {
-        // Given
-        coEvery { authPreferencesManager.refreshToken } returns flowOf("refresh_token")
-        coEvery { authApi.logout(any()) } returns Response.success(Unit)
-        coEvery { authPreferencesManager.clearAuthData() } just Runs
-
-        // When
         val result = repository.logout()
 
-        // Then
         assertTrue(result is Resource.Success)
-        coVerify { authPreferencesManager.clearAuthData() }
+        verify(exactly = 1) { firestore.waitForPendingWrites() }
+        verify(exactly = 1) { auth.signOut() }
+        verify(exactly = 1) { crashlytics.setUserId("") }
+        coVerify(exactly = 1) { credentialStateClearer.clear() }
+        verify(exactly = 0) { firestore.terminate() }
+        verify(exactly = 0) { firestore.clearPersistence() }
     }
-
-    @Test
-    fun `logout limpia datos incluso cuando API falla`() = runTest {
-        // Given
-        coEvery { authPreferencesManager.refreshToken } returns flowOf("refresh_token")
-        coEvery { authApi.logout(any()) } throws IOException("Network error")
-        coEvery { authPreferencesManager.clearAuthData() } just Runs
-
-        // When
-        val result = repository.logout()
-
-        // Then
-        assertTrue(result is Resource.Success)
-        coVerify { authPreferencesManager.clearAuthData() }
-    }
-
-    @Test
-    fun `logout funciona cuando no hay refresh token`() = runTest {
-        // Given
-        coEvery { authPreferencesManager.refreshToken } returns flowOf(null)
-        coEvery { authPreferencesManager.clearAuthData() } just Runs
-
-        // When
-        val result = repository.logout()
-
-        // Then
-        assertTrue(result is Resource.Success)
-        coVerify { authPreferencesManager.clearAuthData() }
-        coVerify(exactly = 0) { authApi.logout(any()) }
-    }
-    // endregion
-
-    // region GetCurrentUser Tests
-    @Test
-    fun `getCurrentUserFromApi retorna Success cuando API responde correctamente`() = runTest {
-        // Given
-        val userInfo = UserInfo(
-            userId = 1,
-            userName = "testUser",
-            email = "test@test.com",
-            role = "mentor",
-            mentorId = 1,
-            gemaId = null,
-            zoneId = 1,
-            puntosDisponibles = 100,
-            puntosGastados = 50
-        )
-
-        coEvery { authApi.getCurrentUser() } returns Response.success(userInfo)
-
-        // When
-        val result = repository.getCurrentUserFromApi()
-
-        // Then
-        assertTrue(result is Resource.Success)
-        assertEquals(userInfo, (result as Resource.Success).data)
-    }
-
-    @Test
-    fun `getCurrentUserFromApi retorna Error cuando API falla`() = runTest {
-        // Given
-        coEvery { authApi.getCurrentUser() } returns Response.error(
-            401,
-            "Unauthorized".toResponseBody("text/plain".toMediaTypeOrNull())
-        )
-
-        // When
-        val result = repository.getCurrentUserFromApi()
-
-        // Then
-        assertTrue(result is Resource.Error)
-        assertTrue((result as Resource.Error).message.orEmpty().contains("No se pudo obtener el perfil"))
-    }
-
-    @Test
-    fun `getCurrentUserFromApi retorna Error cuando hay excepcion`() = runTest {
-        // Given
-        coEvery { authApi.getCurrentUser() } throws IOException("Network error")
-
-        // When
-        val result = repository.getCurrentUserFromApi()
-
-        // Then
-        assertTrue(result is Resource.Error)
-        assertEquals(
-            "No se pudo conectar con el servidor. Verifica tu conexión.",
-            (result as Resource.Error).message
-        )
-    }
-    // endregion
-
-    // region AssignRole Tests
-    @Test
-    fun `assignRole retorna Success cuando API responde correctamente`() = runTest {
-        // Given
-        coEvery { authApi.assignRole(any()) } returns Response.success(Unit)
-
-        // When
-        val result = repository.assignRole(1, "mentor")
-
-        // Then
-        assertTrue(result is Resource.Success)
-    }
-
-    @Test
-    fun `assignRole retorna Error cuando API falla`() = runTest {
-        // Given
-        coEvery { authApi.assignRole(any()) } returns Response.error(
-            400,
-            "Bad Request".toResponseBody("text/plain".toMediaTypeOrNull())
-        )
-
-        // When
-        val result = repository.assignRole(1, "invalid_role")
-
-        // Then
-        assertTrue(result is Resource.Error)
-        assertTrue((result as Resource.Error).message.orEmpty().contains("No se pudo asignar el rol"))
-    }
-
-    @Test
-    fun `assignRole retorna Error cuando hay excepcion`() = runTest {
-        // Given
-        coEvery { authApi.assignRole(any()) } throws IOException("Network error")
-
-        // When
-        val result = repository.assignRole(1, "mentor")
-
-        // Then
-        assertTrue(result is Resource.Error)
-        assertEquals(
-            "No se pudo conectar con el servidor. Verifica tu conexión.",
-            (result as Resource.Error).message
-        )
-    }
-
-    @Test
-    fun `assignRole envia request con datos correctos`() = runTest {
-        // Given
-        val requestSlot = slot<AssignRoleRequest>()
-        coEvery { authApi.assignRole(capture(requestSlot)) } returns Response.success(Unit)
-
-        // When
-        repository.assignRole(5, "gema")
-
-        // Then
-        assertEquals(5, requestSlot.captured.userId)
-        assertEquals("gema", requestSlot.captured.role)
-    }
-    // endregion
-
-    @Test
-    fun `isLoggedIn retorna flow de authPreferencesManager`() = runTest {
-        // Given
-        coEvery { authPreferencesManager.isLoggedIn } returns flowOf(true)
-
-        // When
-        val result = repository.isLoggedIn()
-
-        // Then
-        assertEquals(true, result.first())
-    }
-
-    @Test
-    fun `getAccessToken retorna flow de authPreferencesManager`() = runTest {
-        // Given
-        val expectedToken = "access_token_123"
-        coEvery { authPreferencesManager.accessToken } returns flowOf(expectedToken)
-
-        // When
-        val result = repository.getAccessToken()
-
-        // Then
-        assertEquals(expectedToken, result.first())
-    }
-    // endregion
 }

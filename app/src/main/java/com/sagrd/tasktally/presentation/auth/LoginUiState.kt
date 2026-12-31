@@ -1,8 +1,6 @@
 package com.sagrd.tasktally.presentation.auth
 
 data class LoginUiState(
-    val username: String = "",
-    val password: String = "",
     val isLoading: Boolean = false,
     val userMessage: String? = null,
     val currentUser: UserUiState? = null,
@@ -15,5 +13,6 @@ data class UserUiState(
     val email: String,
     val role: String = "",
     val mentorId: String? = null,
-    val gemaId: String? = null
+    val gemaId: String? = null,
+    val zoneId: String? = null
 )

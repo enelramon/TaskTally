@@ -11,4 +11,19 @@ data class UserData(
     val puntosTotales: Int?,
     val puntosDisponibles: Int?,
     val puntosGastados: Int?
-)
+) {
+    companion object {
+        val EMPTY = UserData(
+            userId = null,
+            username = null,
+            email = null,
+            role = null,
+            mentorId = null,
+            gemaId = null,
+            zoneId = null,
+            puntosTotales = null,
+            puntosDisponibles = null,
+            puntosGastados = null
+        )
+    }
+}

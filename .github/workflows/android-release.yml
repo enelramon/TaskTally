@@ -1,0 +1,287 @@
+name: Android Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'Nombre de versión sin prefijo v (ej. 1.2.0). Vacío = <base>.<run_number>'
+        required: false
+        default: ''
+        type: string
+      version_code:
+        description: 'Código de versión (entero positivo). Vacío = github.run_number'
+        required: false
+        default: ''
+        type: string
+      release_notes:
+        description: 'Notas del release en Markdown. Vacío = notas generadas automáticamente'
+        required: false
+        default: ''
+        type: string
+      prerelease:
+        description: 'Marcar este release como pre-release'
+        required: false
+        default: false
+        type: boolean
+      run_tests:
+        description: 'Ejecutar pruebas unitarias antes de compilar el APK de release'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build & Publish Signed APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Validate required secrets
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
+        run: |
+          missing=0
+          for secret_name in \
+            ANDROID_KEYSTORE_BASE64 \
+            ANDROID_KEYSTORE_PASSWORD \
+            ANDROID_KEY_ALIAS \
+            GOOGLE_SERVICES_JSON_B64; do
+            if [ -z "${!secret_name}" ]; then
+              echo "::error::Falta el secreto obligatorio ${secret_name} en GitHub Actions."
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve version and release metadata
+        id: version
+        shell: bash
+        env:
+          INPUT_VERSION_NAME: ${{ inputs.version_name }}
+          INPUT_VERSION_CODE: ${{ inputs.version_code }}
+          INPUT_RELEASE_NOTES: ${{ inputs.release_notes }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          base_version=$(grep -Eo 'defaultVersionName\s*=\s*"[^"]+"' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)"/\1/')
+          base_version="${base_version:-1.0}"
+
+          trimmed_version_name=$(printf '%s' "$INPUT_VERSION_NAME" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+          if [ -z "$trimmed_version_name" ]; then
+            version_name="${base_version}.${RUN_NUMBER}"
+          else
+            version_name="${trimmed_version_name#v}"
+            version_name="${version_name#V}"
+          fi
+
+          if ! [[ "$version_name" =~ ^[0-9A-Za-z._-]+$ ]]; then
+            echo "::error::version_name inválido: '${version_name}'. Usa solo letras, números, '.', '-' o '_'."
+            exit 1
+          fi
+
+          trimmed_version_code=$(printf '%s' "$INPUT_VERSION_CODE" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+          if [ -z "$trimmed_version_code" ]; then
+            version_code="$RUN_NUMBER"
+          else
+            version_code="$trimmed_version_code"
+          fi
+
+          if ! [[ "$version_code" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::version_code debe ser un entero positivo (> 0), recibido: '${version_code}'."
+            exit 1
+          fi
+
+          trimmed_notes=$(printf '%s' "$INPUT_RELEASE_NOTES" | tr -d '[:space:]')
+          if [ -n "$trimmed_notes" ]; then
+            has_release_notes="true"
+          else
+            has_release_notes="false"
+          fi
+
+          tag_name="v${version_name}"
+
+          {
+            echo "version_name=${version_name}"
+            echo "version_code=${version_code}"
+            echo "tag_name=${tag_name}"
+            echo "has_release_notes=${has_release_notes}"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Release configurado: versionName=${version_name}, versionCode=${version_code}, tag=${tag_name}, customNotes=${has_release_notes}"
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      # El runner ubuntu-latest ya trae el Android SDK preinstalado en
+      # /usr/local/lib/android/sdk. Evitamos android-actions/setup-android porque
+      # entra en conflicto con el sdkmanager preinstalado (prompt de licencias).
+      - name: Configure Android SDK
+        shell: bash
+        run: |
+          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+          yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v4
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Decode and validate release keystore
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          keystore_path="$RUNNER_TEMP/release-keystore.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$keystore_path"
+          chmod 600 "$keystore_path"
+
+          if [ ! -s "$keystore_path" ]; then
+            echo "::error::El keystore decodificado está vacío. Revisa ANDROID_KEYSTORE_BASE64."
+            exit 1
+          fi
+
+          keytool -list \
+            -keystore "$keystore_path" \
+            -storepass:env ANDROID_KEYSTORE_PASSWORD \
+            -alias "$ANDROID_KEY_ALIAS"
+
+      - name: Configure google-services.json
+        shell: bash
+        env:
+          GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
+        run: |
+          printf '%s' "$GOOGLE_SERVICES_JSON_B64" | tr -d '\r\n ' | base64 --decode > app/google-services.json
+
+      - name: Make gradlew executable
+        shell: bash
+        run: chmod +x ./gradlew
+
+      - name: Run unit tests
+        if: ${{ inputs.run_tests }}
+        shell: bash
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
+
+      - name: Assemble signed release APK
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/release-keystore.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
+          APP_VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          APP_VERSION_NAME: ${{ steps.version.outputs.version_name }}
+        run: |
+          ./gradlew :app:assembleRelease \
+            -PappVersionCode="$APP_VERSION_CODE" \
+            -PappVersionName="$APP_VERSION_NAME" \
+            --stacktrace
+
+      - name: Package, verify signature and generate SHA-256
+        id: package
+        shell: bash
+        env:
+          TAG_NAME: ${{ steps.version.outputs.tag_name }}
+        run: |
+          apk_source="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$apk_source" ]; then
+            echo "::error::No se encontró el APK firmado esperado en ${apk_source}."
+            ls -la app/build/outputs/apk/release/ || true
+            exit 1
+          fi
+
+          release_dir="app/build/outputs/release-artifacts"
+          mkdir -p "$release_dir"
+
+          apk_filename="TaskTally-${TAG_NAME}.apk"
+          apk_target="${release_dir}/${apk_filename}"
+          cp "$apk_source" "$apk_target"
+
+          apksigner_bin=$(find "$ANDROID_SDK_ROOT/build-tools" -maxdepth 2 -name apksigner -type f | sort -V | tail -n 1)
+          if [ -z "$apksigner_bin" ]; then
+            echo "::error::No se encontró apksigner en ${ANDROID_SDK_ROOT}/build-tools."
+            exit 1
+          fi
+
+          echo "Verificando firma con ${apksigner_bin}..."
+          "$apksigner_bin" verify --verbose --print-certs "$apk_target"
+
+          (
+            cd "$release_dir"
+            sha256sum "$apk_filename" > "${apk_filename}.sha256"
+            cat "${apk_filename}.sha256"
+          )
+
+          sha256_value=$(awk '{print $1}' "${apk_target}.sha256")
+          {
+            echo "apk_filename=${apk_filename}"
+            echo "apk_path=${apk_target}"
+            echo "sha256_path=${apk_target}.sha256"
+            echo "sha256_value=${sha256_value}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag_name }}
+          name: TaskTally ${{ steps.version.outputs.tag_name }}
+          body: ${{ steps.version.outputs.has_release_notes == 'true' && inputs.release_notes || '' }}
+          generate_release_notes: ${{ steps.version.outputs.has_release_notes != 'true' }}
+          prerelease: ${{ inputs.prerelease }}
+          fail_on_unmatched_files: true
+          files: |
+            ${{ steps.package.outputs.apk_path }}
+            ${{ steps.package.outputs.sha256_path }}
+
+      - name: Publish release summary
+        if: success()
+        shell: bash
+        env:
+          TAG_NAME: ${{ steps.version.outputs.tag_name }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          APK_FILENAME: ${{ steps.package.outputs.apk_filename }}
+          SHA256_VALUE: ${{ steps.package.outputs.sha256_value }}
+          IS_PRERELEASE: ${{ inputs.prerelease }}
+          TESTS_RAN: ${{ inputs.run_tests }}
+        run: |
+          {
+            echo "## 🚀 Release publicado — TaskTally ${TAG_NAME}"
+            echo ""
+            echo "| Campo | Valor |"
+            echo "|-------|-------|"
+            echo "| Tag | \`${TAG_NAME}\` |"
+            echo "| Version Name | \`${VERSION_NAME}\` |"
+            echo "| Version Code | \`${VERSION_CODE}\` |"
+            echo "| Pre-release | \`${IS_PRERELEASE}\` |"
+            echo "| Pruebas unitarias | \`${TESTS_RAN}\` |"
+            echo "| APK | \`${APK_FILENAME}\` |"
+            echo "| SHA-256 | \`${SHA256_VALUE}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up sensitive temporary files
+        if: always()
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/release-keystore.jks"
+          rm -f app/google-services.json

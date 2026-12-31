@@ -9,9 +9,6 @@ sealed interface Screen : NavKey {
     data object Login : Screen
 
     @Serializable
-    data object Register : Screen
-
-    @Serializable
     data object Tareas : Screen
 
     @Serializable
@@ -64,7 +61,6 @@ sealed interface Screen : NavKey {
             MentorPerfil -> true
 
             Login,
-            Register,
             ZoneAccess,
             CreateTarea,
             is EditTarea,
@@ -79,8 +75,7 @@ sealed interface Screen : NavKey {
         userRole: String?,
         hasZoneAccess: Boolean
     ): Boolean = when (this) {
-        Login,
-        Register -> !isLoggedIn
+        Login -> !isLoggedIn
 
         ZoneAccess -> isLoggedIn && userRole == "gema" && !hasZoneAccess
 

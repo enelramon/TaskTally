@@ -2,10 +2,11 @@ package com.sagrd.tasktally.presentation.auth
 
 import com.sagrd.tasktally.domain.common.Resource
 import com.sagrd.tasktally.domain.models.LoginResult
+import com.sagrd.tasktally.domain.models.UserData
 import com.sagrd.tasktally.domain.usecases.auth.GetAuthStatusUseCase
 import com.sagrd.tasktally.domain.usecases.auth.GetCurrentUserUseCase
-import com.sagrd.tasktally.domain.usecases.auth.LoginUseCase
 import com.sagrd.tasktally.domain.usecases.auth.LogoutUseCase
+import com.sagrd.tasktally.domain.usecases.auth.SignInWithGoogleUseCase
 import com.sagrd.tasktally.domain.usecases.gema.CheckGemaZoneAccessUseCase
 import com.sagrd.tasktally.util.MainDispatcherRule
 import io.mockk.coEvery
@@ -18,6 +19,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -28,7 +30,7 @@ class LoginViewModelTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
 
-    private lateinit var loginUseCase: LoginUseCase
+    private lateinit var signInWithGoogleUseCase: SignInWithGoogleUseCase
     private lateinit var logoutUseCase: LogoutUseCase
     private lateinit var getAuthStatusUseCase: GetAuthStatusUseCase
     private lateinit var getCurrentUserUseCase: GetCurrentUserUseCase
@@ -36,7 +38,7 @@ class LoginViewModelTest {
 
     @Before
     fun setup() {
-        loginUseCase = mockk()
+        signInWithGoogleUseCase = mockk()
         logoutUseCase = mockk()
         getAuthStatusUseCase = mockk()
         getCurrentUserUseCase = mockk()
@@ -46,7 +48,7 @@ class LoginViewModelTest {
     }
 
     private fun createViewModel(): LoginViewModel = LoginViewModel(
-        loginUseCase = loginUseCase,
+        signInWithGoogleUseCase = signInWithGoogleUseCase,
         logoutUseCase = logoutUseCase,
         getAuthStatusUseCase = getAuthStatusUseCase,
         getCurrentUserUseCase = getCurrentUserUseCase,
@@ -54,35 +56,65 @@ class LoginViewModelTest {
     )
 
     @Test
-    fun `submitLogin fallido expone userMessage en state y se limpia con UserMessageShown`() = runTest {
-        coEvery { loginUseCase("mentor1", "badpass") } returns Resource.Error("Credenciales inválidas")
+    fun `GoogleIdTokenObtained fallido expone userMessage y se limpia con UserMessageShown`() = runTest {
+        coEvery { signInWithGoogleUseCase("bad-token") } returns Resource.Error("Error de red")
         val vm = createViewModel()
 
-        vm.onEvent(LoginUiEvent.OnUsernameChange("mentor1"))
-        vm.onEvent(LoginUiEvent.OnPasswordChange("badpass"))
-        vm.onEvent(LoginUiEvent.SubmitLogin)
+        vm.onEvent(LoginUiEvent.GoogleIdTokenObtained("bad-token"))
 
         assertFalse(vm.uiState.value.isLoading)
-        assertEquals("Credenciales inválidas", vm.uiState.value.userMessage)
+        assertEquals("Error de red", vm.uiState.value.userMessage)
 
         vm.onEvent(LoginUiEvent.UserMessageShown)
         assertNull(vm.uiState.value.userMessage)
     }
 
     @Test
-    fun `submitLogin exitoso detiene carga sin error`() = runTest {
-        coEvery { loginUseCase("mentor1", "secret123") } returns Resource.Success(
-            LoginResult(userId = "1", username = "mentor1", role = "mentor")
+    fun `GoogleIdTokenObtained exitoso detiene carga sin error`() = runTest {
+        coEvery { signInWithGoogleUseCase("good-token") } returns Resource.Success(
+            LoginResult(userId = "uid-1", username = "Tutor", role = "mentor")
         )
         val vm = createViewModel()
 
-        vm.onEvent(LoginUiEvent.OnUsernameChange("mentor1"))
-        vm.onEvent(LoginUiEvent.OnPasswordChange("secret123"))
-        vm.onEvent(LoginUiEvent.SubmitLogin)
+        vm.onEvent(LoginUiEvent.GoogleIdTokenObtained("good-token"))
 
         assertFalse(vm.uiState.value.isLoading)
         assertNull(vm.uiState.value.userMessage)
-        coVerify(exactly = 1) { loginUseCase("mentor1", "secret123") }
+        coVerify(exactly = 1) { signInWithGoogleUseCase("good-token") }
+    }
+
+    @Test
+    fun `CredentialRequestFailed muestra mensaje en state`() = runTest {
+        val vm = createViewModel()
+
+        vm.onEvent(LoginUiEvent.CredentialRequestFailed("Inicio de sesión cancelado."))
+
+        assertFalse(vm.uiState.value.isLoading)
+        assertEquals("Inicio de sesión cancelado.", vm.uiState.value.userMessage)
+    }
+
+    @Test
+    fun `sesion persistente de tutor habilita hasZoneAccess y conserva zoneId`() = runTest {
+        every { getAuthStatusUseCase() } returns flowOf(true)
+        every { getCurrentUserUseCase() } returns flowOf(
+            UserData(
+                userId = "uid-1",
+                username = "Enel",
+                email = "enel@test.com",
+                role = "mentor",
+                mentorId = "uid-1",
+                gemaId = null,
+                zoneId = "zona-9",
+                puntosTotales = null,
+                puntosDisponibles = null,
+                puntosGastados = null
+            )
+        )
+        val vm = createViewModel()
+
+        assertTrue(vm.isLoggedIn.value)
+        assertTrue(vm.uiState.value.hasZoneAccess)
+        assertEquals("zona-9", vm.uiState.value.currentUser?.zoneId)
     }
 
     @Test
@@ -90,10 +122,9 @@ class LoginViewModelTest {
         coEvery { logoutUseCase() } returns Resource.Success(Unit)
         val vm = createViewModel()
 
-        vm.onEvent(LoginUiEvent.OnUsernameChange("mentor1"))
         vm.onEvent(LoginUiEvent.Logout)
 
-        assertEquals("", vm.uiState.value.username)
+        assertNull(vm.uiState.value.currentUser)
         coVerify(exactly = 1) { logoutUseCase() }
     }
 }

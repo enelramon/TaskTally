@@ -22,14 +22,14 @@ class TaskTallyNavigatorTest {
 
     @Test
     fun `goBack elimina el ultimo destino pero nunca deja la pila vacia`() {
-        val stack = mutableListOf<NavKey>(Screen.Login, Screen.Register)
+        val stack = mutableListOf<NavKey>(Screen.MentorTareas, Screen.CreateTarea)
         val navigator = TaskTallyNavigator(stack)
 
         assertTrue(navigator.goBack())
-        assertEquals(listOf<NavKey>(Screen.Login), stack)
+        assertEquals(listOf<NavKey>(Screen.MentorTareas), stack)
 
         assertFalse(navigator.goBack())
-        assertEquals(listOf<NavKey>(Screen.Login), stack)
+        assertEquals(listOf<NavKey>(Screen.MentorTareas), stack)
     }
 
     @Test
@@ -81,7 +81,6 @@ class TaskTallyNavigatorTest {
         assertTrue(Screen.Zona.showsBottomBar)
 
         assertFalse(Screen.Login.showsBottomBar)
-        assertFalse(Screen.Register.showsBottomBar)
         assertFalse(Screen.ZoneAccess.showsBottomBar)
         assertFalse(Screen.CreateTarea.showsBottomBar)
         assertFalse(Screen.EditTarea("42").showsBottomBar)
@@ -92,7 +91,6 @@ class TaskTallyNavigatorTest {
     @Test
     fun `isAllowedFor valida acceso por sesion, rol y zona`() {
         assertTrue(Screen.Login.isAllowedFor(isLoggedIn = false, userRole = null, hasZoneAccess = false))
-        assertTrue(Screen.Register.isAllowedFor(isLoggedIn = false, userRole = null, hasZoneAccess = false))
         assertFalse(Screen.Tareas.isAllowedFor(isLoggedIn = false, userRole = null, hasZoneAccess = false))
 
         assertTrue(Screen.ZoneAccess.isAllowedFor(isLoggedIn = true, userRole = "gema", hasZoneAccess = false))

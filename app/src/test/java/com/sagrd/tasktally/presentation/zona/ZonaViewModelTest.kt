@@ -1,19 +1,16 @@
 package com.sagrd.tasktally.presentation.zona
 
 import com.sagrd.tasktally.domain.common.Resource
+import com.sagrd.tasktally.domain.models.Gema
 import com.sagrd.tasktally.domain.models.UserData
 import com.sagrd.tasktally.domain.models.Zona
 import com.sagrd.tasktally.domain.usecases.auth.GetCurrentUserUseCase
-import com.sagrd.tasktally.domain.usecases.gema.zona.GetGemaZonaByIdUseCase
-import com.sagrd.tasktally.domain.usecases.mentor.zona.GetMentorZonaByIdUseCase
-import com.sagrd.tasktally.domain.usecases.mentor.zona.UpdateZoneCodeRemoteUseCase
+import com.sagrd.tasktally.domain.usecases.zona.ObserveZonaUseCase
 import com.sagrd.tasktally.domain.usecases.zona.UpdateZoneNameLocalUseCase
 import com.sagrd.tasktally.util.MainDispatcherRule
-import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
-import io.mockk.just
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
@@ -32,90 +29,83 @@ class ZonaViewModelTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
 
-    private lateinit var getMentorZonaByIdUseCase: GetMentorZonaByIdUseCase
-    private lateinit var getGemaZonaByIdUseCase: GetGemaZonaByIdUseCase
+    private lateinit var observeZonaUseCase: ObserveZonaUseCase
     private lateinit var updateZoneNameUseCase: UpdateZoneNameLocalUseCase
-    private lateinit var updateZoneCodeUseCase: UpdateZoneCodeRemoteUseCase
     private lateinit var getCurrentUserUseCase: GetCurrentUserUseCase
     private lateinit var viewModel: ZonaViewModel
 
     private val mentorUser = UserData(
-        userId = "1",
+        userId = "uid-mentor",
         username = "Carlos",
         email = "carlos@test.com",
         role = "mentor",
-        mentorId = "7",
+        mentorId = "uid-mentor",
         gemaId = null,
-        zoneId = "3",
+        zoneId = "zona-abc",
         puntosTotales = null,
         puntosDisponibles = null,
         puntosGastados = null
     )
 
     private val sampleZona = Zona(
-        zonaId = "3",
+        zonaId = "zona-abc",
         nombre = "Familia Pérez",
-        joinCode = "ABC123",
-        mentorId = "7",
-        gemas = emptyList()
+        joinCode = "",
+        mentorId = "uid-mentor",
+        gemas = listOf(Gema(gemaId = "g1", nombre = "Sofía", puntosActuales = 50))
     )
 
     @Before
     fun setup() {
-        getMentorZonaByIdUseCase = mockk()
-        getGemaZonaByIdUseCase = mockk()
+        observeZonaUseCase = mockk()
         updateZoneNameUseCase = mockk()
-        updateZoneCodeUseCase = mockk()
         getCurrentUserUseCase = mockk()
         every { getCurrentUserUseCase() } returns flowOf(mentorUser)
 
         viewModel = ZonaViewModel(
-            getMentorZonaByIdUseCase = getMentorZonaByIdUseCase,
-            getGemaZonaByIdUseCase = getGemaZonaByIdUseCase,
+            observeZonaUseCase = observeZonaUseCase,
             updateZoneNameUseCase = updateZoneNameUseCase,
-            updateZoneCodeUseCase = updateZoneCodeUseCase,
             getCurrentUserUseCase = getCurrentUserUseCase
         )
     }
 
     @Test
-    fun `loadZona carga zona de mentor correctamente`() = runTest {
-        coEvery { getMentorZonaByIdUseCase(7, 3) } returns sampleZona
+    fun `loadZona observa zona de Firestore con ID String`() = runTest {
+        every { observeZonaUseCase("zona-abc") } returns flowOf(sampleZona)
 
-        viewModel.onEvent(ZonaUiEvent.LoadZona("7", isMentor = true))
+        viewModel.onEvent(ZonaUiEvent.LoadZona("zona-abc", isMentor = true))
 
         assertFalse(viewModel.state.value.isLoading)
         assertEquals("Familia Pérez", viewModel.state.value.zona?.nombre)
+        assertEquals(1, viewModel.state.value.gemas.size)
         assertNull(viewModel.state.value.userMessage)
     }
 
     @Test
-    fun `saveZonaName actualiza nombre localmente y muestra mensaje`() = runTest {
-        coEvery { getMentorZonaByIdUseCase(7, 3) } returns sampleZona
-        coEvery { updateZoneNameUseCase(3, "Casa Nueva") } just Runs
+    fun `loadZona resuelve zonaId desde usuario actual cuando llega vacio`() = runTest {
+        every { observeZonaUseCase("zona-abc") } returns flowOf(sampleZona)
 
-        viewModel.onEvent(ZonaUiEvent.LoadZona("7", isMentor = true))
+        viewModel.onEvent(ZonaUiEvent.LoadZona("", isMentor = true))
+
+        assertEquals("zona-abc", viewModel.state.value.currentZonaId)
+        assertEquals("Familia Pérez", viewModel.state.value.zona?.nombre)
+    }
+
+    @Test
+    fun `saveZonaName actualiza nombre en Firestore y muestra mensaje`() = runTest {
+        every { observeZonaUseCase("zona-abc") } returns flowOf(sampleZona)
+        coEvery { updateZoneNameUseCase("zona-abc", "Casa Nueva") } returns Resource.Success(Unit)
+
+        viewModel.onEvent(ZonaUiEvent.LoadZona("zona-abc", isMentor = true))
         viewModel.onEvent(ZonaUiEvent.StartEditingName)
         assertTrue(viewModel.state.value.isEditingName)
 
         viewModel.onEvent(ZonaUiEvent.OnZonaNameChange("Casa Nueva"))
         viewModel.onEvent(ZonaUiEvent.SaveZonaName)
 
-        coVerify(exactly = 1) { updateZoneNameUseCase(3, "Casa Nueva") }
+        coVerify(exactly = 1) { updateZoneNameUseCase("zona-abc", "Casa Nueva") }
         assertEquals("Casa Nueva", viewModel.state.value.zona?.nombre)
         assertFalse(viewModel.state.value.isEditingName)
         assertEquals("Nombre de zona actualizado", viewModel.state.value.userMessage)
-    }
-
-    @Test
-    fun `generateNewJoinCode actualiza codigo cuando API responde Success`() = runTest {
-        coEvery { getMentorZonaByIdUseCase(7, 3) } returns sampleZona
-        coEvery { updateZoneCodeUseCase(3, 7) } returns Resource.Success("XYZ999")
-
-        viewModel.onEvent(ZonaUiEvent.LoadZona("7", isMentor = true))
-        viewModel.onEvent(ZonaUiEvent.GenerateNewJoinCode)
-
-        coVerify(exactly = 1) { updateZoneCodeUseCase(3, 7) }
-        assertEquals("Código de acceso actualizado", viewModel.state.value.userMessage)
     }
 }

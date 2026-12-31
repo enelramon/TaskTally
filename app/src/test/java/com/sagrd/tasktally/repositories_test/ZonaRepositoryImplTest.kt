@@ -1,414 +1,174 @@
 package com.sagrd.tasktally.repositories_test
 
-import androidx.arch.core.executor.testing.InstantTaskExecutorRule
-import com.sagrd.tasktally.data.local.DAOs.ZonaDao
-import com.sagrd.tasktally.data.local.entidades.ZonaEntity
-import com.sagrd.tasktally.data.remote.DTOs.gema.zone.ZoneInfoGemaResponse
-import com.sagrd.tasktally.data.remote.DTOs.mentor.zone.ZoneInfoMentorResponse
-import com.sagrd.tasktally.data.remote.RemoteDataSource
-import com.sagrd.tasktally.data.remote.TaskTallyApi
+import android.app.Application
+import app.cash.turbine.test
+import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.Tasks
+import com.google.firebase.firestore.CollectionReference
+import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.EventListener
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.QuerySnapshot
+import com.google.firebase.firestore.SnapshotMetadata
+import com.sagrd.tasktally.data.firebase.mapper.GemaFirestoreMapper
+import com.sagrd.tasktally.data.firebase.mapper.ZonaFirestoreMapper
 import com.sagrd.tasktally.data.repositories.ZonaRepositoryImpl
 import com.sagrd.tasktally.domain.common.Resource
-import com.sagrd.tasktally.domain.models.Zona
-import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import io.mockk.slot
+import io.mockk.verify
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
-import retrofit2.Response
-import kotlin.test.Test
-import io.mockk.*
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
-import okhttp3.MediaType.Companion.toMediaTypeOrNull
-import okhttp3.ResponseBody.Companion.toResponseBody
-import org.junit.Assert.*
-import java.io.IOException
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
-@ExperimentalCoroutinesApi
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
 class ZonaRepositoryImplTest {
 
-    @get:Rule
-    val instantExecutorRule = InstantTaskExecutorRule()
-
+    private lateinit var firestore: FirebaseFirestore
+    private lateinit var zonasCollection: CollectionReference
+    private lateinit var zonaDocRef: DocumentReference
+    private lateinit var gemasCollection: CollectionReference
     private lateinit var repository: ZonaRepositoryImpl
-    private lateinit var dao: ZonaDao
-    private lateinit var api: TaskTallyApi
-    private lateinit var remoteDataSource: RemoteDataSource
 
     @Before
     fun setup() {
-        dao = mockk(relaxed = true)
-        api = mockk(relaxed = true)
-        remoteDataSource = RemoteDataSource(api)
-        repository = ZonaRepositoryImpl(dao, remoteDataSource)
+        firestore = mockk(relaxed = true)
+        zonasCollection = mockk(relaxed = true)
+        zonaDocRef = mockk(relaxed = true)
+        gemasCollection = mockk(relaxed = true)
+
+        every { firestore.collection("zonas") } returns zonasCollection
+        every { zonasCollection.document(any()) } returns zonaDocRef
+        every { zonaDocRef.collection("gemas") } returns gemasCollection
+
+        repository = ZonaRepositoryImpl(firestore)
     }
 
-    // region Basic CRUD Tests
     @Test
-    fun `getZona retorna zona cuando existe`() = runTest {
-        // Given
-        val zonaEntity = ZonaEntity(
-            zonaId = 1,
-            nombre = "Zona Test",
-            joinCode = "ABC123",
-            mentorId = "1"
+    fun `observeZona emite zona con solo gemas activas y null si no existe`() = runTest {
+        val zonaListener = slot<EventListener<DocumentSnapshot>>()
+        val gemasListener = slot<EventListener<QuerySnapshot>>()
+        val registration = mockk<ListenerRegistration>(relaxed = true)
+        val metadata = mockk<SnapshotMetadata> { every { hasPendingWrites() } returns false }
+
+        val zonaSnap = mockk<DocumentSnapshot> {
+            every { exists() } returns true
+            every { id } returns "zona-1"
+            every { getString(ZonaFirestoreMapper.Fields.NOMBRE) } returns "Familia Pérez"
+            every { getString(ZonaFirestoreMapper.Fields.MENTOR_UID) } returns "uid-mentor"
+        }
+        val activeGema = mockk<DocumentSnapshot> {
+            every { exists() } returns true
+            every { id } returns "g1"
+            every { getBoolean(GemaFirestoreMapper.Fields.ACTIVO) } returns true
+            every { getString(GemaFirestoreMapper.Fields.NOMBRE) } returns "Sofía"
+            every { getLong(GemaFirestoreMapper.Fields.PUNTOS_DISPONIBLES) } returns 90L
+            every { this@mockk.metadata } returns metadata
+        }
+        val inactiveGema = mockk<DocumentSnapshot> {
+            every { exists() } returns true
+            every { id } returns "g2"
+            every { getBoolean(GemaFirestoreMapper.Fields.ACTIVO) } returns false
+        }
+        val gemasQuerySnap = mockk<QuerySnapshot> {
+            every { documents } returns listOf(activeGema, inactiveGema)
+        }
+
+        every { zonaDocRef.addSnapshotListener(capture(zonaListener)) } answers {
+            zonaListener.captured.onEvent(zonaSnap, null)
+            registration
+        }
+        every { gemasCollection.addSnapshotListener(capture(gemasListener)) } answers {
+            gemasListener.captured.onEvent(gemasQuerySnap, null)
+            registration
+        }
+
+        repository.observeZona("zona-1").test {
+            val zona = awaitItem()
+            assertNotNull(zona)
+            assertEquals("zona-1", zona?.zonaId)
+            assertEquals("Familia Pérez", zona?.nombre)
+            assertEquals(1, zona?.gemas?.size)
+            assertEquals("Sofía", zona?.gemas?.first()?.nombre)
+            assertEquals(90, zona?.gemas?.first()?.puntosActuales)
+
+            val missingSnap = mockk<DocumentSnapshot> { every { exists() } returns false }
+            zonaListener.captured.onEvent(missingSnap, null)
+            assertNull(awaitItem())
+
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `getZona retorna Success, Error si no existe y Error si Firestore falla`() = runTest {
+        val metadata = mockk<SnapshotMetadata> { every { hasPendingWrites() } returns false }
+        val zonaSnap = mockk<DocumentSnapshot> {
+            every { exists() } returns true
+            every { id } returns "zona-1"
+            every { getString(ZonaFirestoreMapper.Fields.NOMBRE) } returns "Mi Casa"
+            every { getString(ZonaFirestoreMapper.Fields.MENTOR_UID) } returns "uid-1"
+        }
+        val gemaDoc = mockk<DocumentSnapshot> {
+            every { exists() } returns true
+            every { id } returns "g1"
+            every { getBoolean(GemaFirestoreMapper.Fields.ACTIVO) } returns true
+            every { getString(GemaFirestoreMapper.Fields.NOMBRE) } returns "Mateo"
+            every { getLong(GemaFirestoreMapper.Fields.PUNTOS_DISPONIBLES) } returns 20L
+            every { this@mockk.metadata } returns metadata
+        }
+        val gemasQuerySnap = mockk<QuerySnapshot> {
+            every { documents } returns listOf(gemaDoc)
+        }
+        every { zonaDocRef.get() } returns Tasks.forResult(zonaSnap)
+        every { gemasCollection.get() } returns Tasks.forResult(gemasQuerySnap)
+
+        val ok = repository.getZona("zona-1")
+        assertTrue(ok is Resource.Success)
+        assertEquals("Mi Casa", (ok as Resource.Success).data?.nombre)
+        assertEquals(1, ok.data?.gemas?.size)
+
+        val missingSnap = mockk<DocumentSnapshot> { every { exists() } returns false }
+        every { zonaDocRef.get() } returns Tasks.forResult(missingSnap)
+        val missing = repository.getZona("zona-inexistente")
+        assertTrue(missing is Resource.Error)
+
+        val deniedError = FirebaseFirestoreException(
+            "Denied",
+            FirebaseFirestoreException.Code.PERMISSION_DENIED
         )
-
-        coEvery { dao.getById(1) } returns zonaEntity
-
-        // When
-        val result = repository.getZona(1)
-
-        // Then
-        assertNotNull(result)
-        assertEquals("Zona Test", result?.nombre)
-        assertEquals("ABC123", result?.joinCode)
+        every { zonaDocRef.get() } returns Tasks.forException(deniedError)
+        val denied = repository.getZona("zona-ajena")
+        assertTrue(denied is Resource.Error)
+        assertEquals("No tienes permiso para acceder a esta zona.", denied.message)
     }
 
     @Test
-    fun `getZona retorna null cuando no existe`() = runTest {
-        // Given
-        coEvery { dao.getById(999) } returns null
+    fun `updateZoneName actualiza nombre y updatedAt sin await y rechaza vacios`() = runTest {
+        val updateTask = mockk<Task<Void>>(relaxed = true)
+        every { updateTask.addOnFailureListener(any()) } returns updateTask
+        val mapSlot = slot<Map<String, Any>>()
+        every { zonaDocRef.update(capture(mapSlot)) } returns updateTask
 
-        // When
-        val result = repository.getZona(999)
+        val blankResult = repository.updateZoneName("zona-1", "   ")
+        assertTrue(blankResult is Resource.Error)
 
-        // Then
-        assertNull(result)
+        val okResult = repository.updateZoneName("zona-1", "  Nuevo Nombre  ")
+        assertTrue(okResult is Resource.Success)
+        assertEquals(setOf("nombre", "updatedAt"), mapSlot.captured.keys)
+        assertEquals("Nuevo Nombre", mapSlot.captured["nombre"])
+        verify(exactly = 1) { updateTask.addOnFailureListener(any()) }
     }
-
-    @Test
-    fun `getZona retorna null cuando id es null`() = runTest {
-        // Given
-        coEvery { dao.getById(null) } returns null
-
-        // When
-        val result = repository.getZona(null)
-
-        // Then
-        assertNull(result)
-    }
-
-    @Test
-    fun `getZonaByMentor retorna zona cuando existe`() = runTest {
-        // Given
-        val zonaEntity = ZonaEntity(
-            zonaId = 1,
-            nombre = "Zona Mentor",
-            joinCode = "MENTOR123",
-            mentorId = "5"
-        )
-
-        coEvery { dao.getByMentorId("5") } returns zonaEntity
-
-        // When
-        val result = repository.getZonaByMentor("5")
-
-        // Then
-        assertNotNull(result)
-        assertEquals("5", result?.mentorId)
-    }
-
-    @Test
-    fun `getZonaByMentor retorna null cuando no existe`() = runTest {
-        // Given
-        coEvery { dao.getByMentorId("999") } returns null
-
-        // When
-        val result = repository.getZonaByMentor("999")
-
-        // Then
-        assertNull(result)
-    }
-
-    @Test
-    fun `getZonaByJoinCode retorna zona cuando existe`() = runTest {
-        // Given
-        val zonaEntity = ZonaEntity(
-            zonaId = 1,
-            nombre = "Zona Test",
-            joinCode = "UNIQUE123",
-            mentorId = "1"
-        )
-
-        coEvery { dao.getByJoinCode("UNIQUE123") } returns zonaEntity
-
-        // When
-        val result = repository.getZonaByJoinCode("UNIQUE123")
-
-        // Then
-        assertNotNull(result)
-        assertEquals("UNIQUE123", result?.joinCode)
-    }
-
-    @Test
-    fun `getZonaByJoinCode retorna null cuando no existe`() = runTest {
-        // Given
-        coEvery { dao.getByJoinCode("INVALID") } returns null
-
-        // When
-        val result = repository.getZonaByJoinCode("INVALID")
-
-        // Then
-        assertNull(result)
-    }
-
-    @Test
-    fun `upsert guarda zona y retorna id`() = runTest {
-        // Given
-        val zona = Zona(
-            zonaId = "1",
-            nombre = "Nueva Zona",
-            joinCode = "NEW123",
-            mentorId = "1",
-            gemas = emptyList()
-        )
-
-        coEvery { dao.upsert(any()) } just Runs
-
-        // When
-        val result = repository.upsert(zona)
-
-        // Then
-        assertEquals(1, result)
-        coVerify { dao.upsert(any()) }
-    }
-
-    @Test
-    fun `delete elimina zona correctamente`() = runTest {
-        // Given
-        val zona = Zona(
-            zonaId = "1",
-            nombre = "Zona a eliminar",
-            joinCode = "DEL123",
-            mentorId = "1",
-            gemas = emptyList()
-        )
-
-        coEvery { dao.delete(any()) } just Runs
-
-        // When
-        repository.delete(zona)
-
-        // Then
-        coVerify { dao.delete(any()) }
-    }
-
-    @Test
-    fun `deleteById elimina zona por id correctamente`() = runTest {
-        // Given
-        coEvery { dao.deleteById(1) } just Runs
-
-        // When
-        repository.deleteById(1)
-
-        // Then
-        coVerify { dao.deleteById(1) }
-    }
-
-    @Test
-    fun `updateZoneCode actualiza codigo correctamente`() = runTest {
-        // Given
-        coEvery { dao.updateJoinCode(1, "NEWCODE") } just Runs
-
-        // When
-        repository.updateZoneCode(1, "NEWCODE")
-
-        // Then
-        coVerify { dao.updateJoinCode(1, "NEWCODE") }
-    }
-
-    @Test
-    fun `updateZoneName actualiza nombre correctamente`() = runTest {
-        // Given
-        coEvery { dao.updateZoneName(1, "Nuevo Nombre") } just Runs
-
-        // When
-        repository.updateZoneName(1, "Nuevo Nombre")
-
-        // Then
-        coVerify { dao.updateZoneName(1, "Nuevo Nombre") }
-    }
-
-    @Test
-    fun `observeZonas retorna flow de zonas mapeadas`() = runTest {
-        // Given
-        val zonasEntities = listOf(
-            ZonaEntity(
-                zonaId = 1,
-                nombre = "Zona 1",
-                joinCode = "CODE1",
-                mentorId = "1"
-            ),
-            ZonaEntity(
-                zonaId = 2,
-                nombre = "Zona 2",
-                joinCode = "CODE2",
-                mentorId = "2"
-            )
-        )
-
-        coEvery { dao.observeAll() } returns flowOf(zonasEntities)
-
-        // When
-        val result = repository.observeZonas().first()
-
-        // Then
-        assertEquals(2, result.size)
-        assertEquals("Zona 1", result[0].nombre)
-        assertEquals("Zona 2", result[1].nombre)
-    }
-    // endregion
-
-    // region GetZoneInfoMentor Tests
-    @Test
-    fun `getZoneInfoMentor retorna Success cuando API responde correctamente`() = runTest {
-        // Given
-        val mentorId = 1
-        val zoneId = 1
-        val zoneInfoResponse = ZoneInfoMentorResponse(
-            zoneId = zoneId,
-            zoneName = "Zona Mentor",
-            joinCode = "MENTOR123",
-            gemas = emptyList()
-        )
-
-        coEvery { api.obtenerMentorInfoZona(mentorId, zoneId) } returns Response.success(zoneInfoResponse)
-
-        // When
-        val result = repository.getZoneInfoMentor(mentorId, zoneId)
-
-        // Then
-        assertTrue(result is Resource.Success)
-        assertEquals("Zona Mentor", (result as Resource.Success).data?.nombre)
-        assertEquals("MENTOR123", result.data?.joinCode)
-    }
-
-    @Test
-    fun `getZoneInfoMentor retorna Error cuando body es null`() = runTest {
-        // Given
-        val mentorId = 1
-        val zoneId = 1
-
-        coEvery { api.obtenerMentorInfoZona(mentorId, zoneId) } returns Response.success(null)
-
-        // When
-        val result = repository.getZoneInfoMentor(mentorId, zoneId)
-
-        // Then
-        assertTrue(result is Resource.Error)
-        assertEquals("Respuesta vacía del servidor", (result as Resource.Error).message)
-    }
-
-    @Test
-    fun `getZoneInfoMentor retorna Error cuando API falla`() = runTest {
-        // Given
-        val mentorId = 1
-        val zoneId = 1
-
-        coEvery { api.obtenerMentorInfoZona(mentorId, zoneId) } returns Response.error(
-            404,
-            "Not Found".toResponseBody("text/plain".toMediaTypeOrNull())
-        )
-
-        // When
-        val result = repository.getZoneInfoMentor(mentorId, zoneId)
-
-        // Then
-        assertTrue(result is Resource.Error)
-        assertTrue((result as Resource.Error).message!!.contains("HTTP 404"))
-    }
-
-    @Test
-    fun `getZoneInfoMentor retorna Error cuando hay excepcion`() = runTest {
-        // Given
-        val mentorId = 1
-        val zoneId = 1
-
-        coEvery { api.obtenerMentorInfoZona(mentorId, zoneId) } throws IOException("Network error")
-
-        // When
-        val result = repository.getZoneInfoMentor(mentorId, zoneId)
-
-        // Then
-        assertTrue(result is Resource.Error)
-        assertTrue((result as Resource.Error).message!!.contains("Error de red"))
-    }
-    // endregion
-
-    // region GetZoneInfoGema Tests
-    @Test
-    fun `getZoneInfoGema retorna Success cuando API responde correctamente`() = runTest {
-        // Given
-        val gemaId = 1
-        val zoneId = 1
-        val zoneInfoResponse = ZoneInfoGemaResponse(
-            zoneId = zoneId,
-            zoneName = "Zona Gema",
-            gemas = emptyList()
-        )
-
-        coEvery { api.obtenerGemaInfoZona(gemaId, zoneId) } returns Response.success(zoneInfoResponse)
-
-        // When
-        val result = repository.getZoneInfoGema(gemaId, zoneId)
-
-        // Then
-        assertTrue(result is Resource.Success)
-        assertEquals("Zona Gema", (result as Resource.Success).data?.nombre)
-    }
-
-    @Test
-    fun `getZoneInfoGema retorna Error cuando body es null`() = runTest {
-        // Given
-        val gemaId = 1
-        val zoneId = 1
-
-        coEvery { api.obtenerGemaInfoZona(gemaId, zoneId) } returns Response.success(null)
-
-        // When
-        val result = repository.getZoneInfoGema(gemaId, zoneId)
-
-        // Then
-        assertTrue(result is Resource.Error)
-        assertEquals("Respuesta vacía del servidor", (result as Resource.Error).message)
-    }
-
-    @Test
-    fun `getZoneInfoGema retorna Error cuando API falla`() = runTest {
-        // Given
-        val gemaId = 1
-        val zoneId = 1
-
-        coEvery { api.obtenerGemaInfoZona(gemaId, zoneId) } returns Response.error(
-            500,
-            "Server Error".toResponseBody("text/plain".toMediaTypeOrNull())
-        )
-
-        // When
-        val result = repository.getZoneInfoGema(gemaId, zoneId)
-
-        // Then
-        assertTrue(result is Resource.Error)
-        assertTrue((result as Resource.Error).message!!.contains("HTTP 500"))
-    }
-
-    @Test
-    fun `getZoneInfoGema retorna Error cuando hay excepcion`() = runTest {
-        // Given
-        val gemaId = 1
-        val zoneId = 1
-
-        coEvery { api.obtenerGemaInfoZona(gemaId, zoneId) } throws IOException("Network error")
-
-        // When
-        val result = repository.getZoneInfoGema(gemaId, zoneId)
-
-        // Then
-        assertTrue(result is Resource.Error)
-        assertTrue((result as Resource.Error).message!!.contains("Error de red"))
-    }
-    // endregion
 }
