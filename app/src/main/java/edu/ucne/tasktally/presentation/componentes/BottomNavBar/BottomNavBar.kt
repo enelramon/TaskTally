@@ -25,12 +25,12 @@ import edu.ucne.tasktally.ui.theme.TaskTallyTheme
 
 @Composable
 fun BottomNavBar(
-    currentRoute: String?,
+    currentScreen: Screen?,
     onNavigate: (Screen) -> Unit,
     isMentor: Boolean = false
 ) {
     XrNavigationBar(
-        currentRoute = currentRoute,
+        currentScreen = currentScreen,
         navigateTo = onNavigate,
         isMentor = isMentor
     )
@@ -38,7 +38,7 @@ fun BottomNavBar(
 
 @Composable
 fun XrNavigationBar(
-    currentRoute: String?,
+    currentScreen: Screen?,
     navigateTo: (Screen) -> Unit,
     isMentor: Boolean = false
 ) {
@@ -66,42 +66,42 @@ fun XrNavigationBar(
                     XrNavigationItem(
                         icon = Icons.Default.FormatListNumberedRtl,
                         label = "Tareas",
-                        isSelected = currentRoute == Screen.MentorTareas::class.qualifiedName,
+                        isSelected = currentScreen == Screen.MentorTareas,
                         onClick = { navigateTo(Screen.MentorTareas) }
                     )
 
                     XrNavigationItem(
                         icon = Icons.Default.ShoppingCart,
                         label = "Tienda",
-                        isSelected = currentRoute == Screen.MentorTienda::class.qualifiedName,
+                        isSelected = currentScreen == Screen.MentorTienda,
                         onClick = { navigateTo(Screen.MentorTienda) }
                     )
 
                     XrNavigationItem(
                         icon = Icons.Default.AccountCircle,
                         label = "Perfil",
-                        isSelected = currentRoute == Screen.MentorPerfil::class.qualifiedName,
+                        isSelected = currentScreen == Screen.MentorPerfil,
                         onClick = { navigateTo(Screen.MentorPerfil) }
                     )
                 } else {
                     XrNavigationItem(
                         icon = Icons.Default.FormatListNumberedRtl,
                         label = "Tareas",
-                        isSelected = currentRoute == Screen.Tareas::class.qualifiedName,
+                        isSelected = currentScreen == Screen.Tareas,
                         onClick = { navigateTo(Screen.Tareas) }
                     )
 
                     XrNavigationItem(
                         icon = Icons.Default.ShoppingCart,
                         label = "Tienda",
-                        isSelected = currentRoute == Screen.Tienda::class.qualifiedName,
+                        isSelected = currentScreen == Screen.Tienda,
                         onClick = { navigateTo(Screen.Tienda) }
                     )
 
                     XrNavigationItem(
                         icon = Icons.Default.AccountCircle,
                         label = "Perfil",
-                        isSelected = currentRoute == Screen.Perfil::class.qualifiedName,
+                        isSelected = currentScreen == Screen.Perfil,
                         onClick = { navigateTo(Screen.Perfil) }
                     )
                 }
@@ -115,7 +115,7 @@ fun XrNavigationBar(
 private fun BottomNavBarGemaPreview() {
     TaskTallyTheme {
         BottomNavBar(
-            currentRoute = Screen.Tareas::class.qualifiedName,
+            currentScreen = Screen.Tareas,
             onNavigate = {},
             isMentor = false
         )
@@ -127,7 +127,7 @@ private fun BottomNavBarGemaPreview() {
 private fun BottomNavBarMentorPreview() {
     TaskTallyTheme {
         BottomNavBar(
-            currentRoute = Screen.MentorTienda::class.qualifiedName,
+            currentScreen = Screen.MentorTienda,
             onNavigate = {},
             isMentor = true
         )

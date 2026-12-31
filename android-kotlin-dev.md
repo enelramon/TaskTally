@@ -36,24 +36,26 @@ idiomático, seguro, probado y consistente con las convenciones del repositorio.
   Preferir componentes Material 3 y los componentes compartidos de
   `presentation/componentes/`; no mezclar Views XML salvo necesidad justificada.
 - **Inyección de dependencias:** Hilt + KSP, incluyendo `hilt-work`
-  (`HiltWorkerFactory`) y `hilt-navigation-compose`.
+  (`HiltWorkerFactory`) y `hilt-lifecycle-viewmodel-compose` (`hiltViewModel()`
+  con alcance por entrada gracias a `rememberViewModelStoreNavEntryDecorator()`).
 - **Asincronía:** Coroutines y Flow. Exponer un único `StateFlow<XxxUiState>`
   inmutable desde cada ViewModel como fuente única de verdad (no usar `Channel`
   ni `SharedFlow` para eventos de UI).
-- **Navegación:** actualmente Jetpack Navigation Compose
-  (`androidx.navigation:navigation-compose`) con rutas tipadas `@Serializable`
-  en `presentation/navigation/Screen.kt`, host en `TaskTallyNavHost.kt` y
-  control de acceso por rol en `NavigationGuard.kt`.
-  - Si se solicita migrar a **Navigation 3** (`androidx.navigation3:navigation3-runtime`
-    y `navigation3-ui`), usar rutas `@Serializable` que implementen `NavKey`,
-    pila persistente ante rotaciones con `rememberNavBackStack(...)` y
-    `NavDisplay` + `entryProvider { entry<Screen.X> { ... } }`, verificando
-    siempre que la pila no quede vacía al retroceder.
-  - En ambos enfoques: **state hoisting** (pasar lambdas, nunca
-    `NavHostController` ni `backStack`) y **ViewModels puros sin
-    `SavedStateHandle`** (el contenedor de navegación extrae los argumentos
-    tipados y los pasa al Composable, que dispara la carga vía `LaunchedEffect`
-    y `onEvent(...)`).
+- **Navegación:** **Jetpack Navigation 3**
+  (`androidx.navigation3:navigation3-runtime`, `navigation3-ui` y
+  `androidx.lifecycle:lifecycle-viewmodel-navigation3`) con rutas tipadas
+  `@Serializable` implementando `NavKey` en `presentation/navigation/Screen.kt`,
+  gestor `TaskTallyNavigator.kt`, pila persistente ante rotaciones con
+  `rememberNavBackStack(...)`, contenedor `TaskTallyNavDisplay.kt` (`NavDisplay`
+  + `entryProvider` + `rememberSaveableStateHolderNavEntryDecorator()` +
+  `rememberViewModelStoreNavEntryDecorator()`) y control de acceso por rol en
+  `NavigationGuard.kt`.
+  - Mantener siempre **state hoisting** (pasar lambdas, nunca `backStack` ni
+    `TaskTallyNavigator` a pantallas individuales o componentes reutilizables),
+    evitar vaciar la pila al retroceder (`goBack()`) y mantener **ViewModels
+    puros sin `SavedStateHandle`** (el contenedor extrae los argumentos tipados
+    de la `NavKey` y los pasa al Composable, que dispara la carga vía
+    `LaunchedEffect` y `onEvent(...)`).
 - **Datos y red (offline-first):** Room (`TaskTallyDatabase`, DAOs y entidades),
   DataStore Preferences (`AuthPreferencesManager` para sesión, tokens y puntos),
   Retrofit + Moshi + OkHttp (`ApiModule`) contra la API REST de TaskTally, y
