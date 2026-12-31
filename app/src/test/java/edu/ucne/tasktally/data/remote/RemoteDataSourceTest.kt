@@ -14,6 +14,9 @@ import org.junit.Before
 import org.junit.Test
 import retrofit2.Response
 import java.io.IOException
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 
 class RemoteDataSourceTest {
 
@@ -122,5 +125,35 @@ class RemoteDataSourceTest {
 
         assertTrue(result.isFailure)
         assertEquals(401, (result.exceptionOrNull() as ApiException.HttpError).code)
+    }
+
+    @Test
+    fun `authRemoteDataSource login traduce SocketTimeoutException a mensaje en espanol`() = runTest {
+        coEvery { authApi.login(any()) } throws SocketTimeoutException("timeout")
+
+        val result = authRemoteDataSource.login(LoginRequest("user", "pass123"))
+
+        assertTrue(result.isFailure)
+        assertEquals("Tiempo de espera agotado. Intenta de nuevo.", result.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun `authRemoteDataSource login traduce UnknownHostException a mensaje en espanol`() = runTest {
+        coEvery { authApi.login(any()) } throws UnknownHostException("Unable to resolve host")
+
+        val result = authRemoteDataSource.login(LoginRequest("user", "pass123"))
+
+        assertTrue(result.isFailure)
+        assertEquals("Sin conexión a internet. Verifica tu red.", result.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun `authRemoteDataSource login traduce SocketException Connection reset a mensaje en espanol`() = runTest {
+        coEvery { authApi.login(any()) } throws SocketException("Connection reset")
+
+        val result = authRemoteDataSource.login(LoginRequest("user", "pass123"))
+
+        assertTrue(result.isFailure)
+        assertEquals("No se pudo conectar con el servidor. Verifica tu conexión.", result.exceptionOrNull()?.message)
     }
 }

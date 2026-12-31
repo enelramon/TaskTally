@@ -145,7 +145,7 @@ class AuthRepositoryTest {
 
         // Then
         assertTrue(result is Resource.Error)
-        assertTrue((result as Resource.Error).message!!.contains("Network error"))
+        assertEquals("Usuario o contraseña incorrectos.", (result as Resource.Error).message)
     }
 
     @Test
@@ -158,7 +158,10 @@ class AuthRepositoryTest {
 
         // Then
         assertTrue(result is Resource.Error)
-        assertTrue((result as Resource.Error).message!!.contains("Unexpected error"))
+        assertEquals(
+            "No se pudo conectar con el servidor. Verifica tu conexión.",
+            (result as Resource.Error).message
+        )
     }
     // endregion
 
@@ -253,7 +256,7 @@ class AuthRepositoryTest {
 
         // Then
         assertTrue(result is Resource.Error)
-        assertTrue((result as Resource.Error).message!!.contains("Network error"))
+        assertEquals("Error del servidor. Intenta más tarde.", (result as Resource.Error).message)
     }
 
     @Test
@@ -266,7 +269,10 @@ class AuthRepositoryTest {
 
         // Then
         assertTrue(result is Resource.Error)
-        assertTrue((result as Resource.Error).message!!.contains("Unexpected error"))
+        assertEquals(
+            "No se pudo conectar con el servidor. Verifica tu conexión.",
+            (result as Resource.Error).message
+        )
     }
 
     @Test
@@ -365,7 +371,7 @@ class AuthRepositoryTest {
 
         // Then
         assertTrue(result is Resource.Error)
-        assertTrue((result as Resource.Error).message!!.contains("Network error"))
+        assertEquals("Usuario o contraseña incorrectos.", (result as Resource.Error).message)
     }
 
     @Test
@@ -476,7 +482,7 @@ class AuthRepositoryTest {
 
         // Then
         assertTrue(result is Resource.Error)
-        assertTrue((result as Resource.Error).message!!.contains("Failed to get user info"))
+        assertTrue((result as Resource.Error).message.orEmpty().contains("No se pudo obtener el perfil"))
     }
 
     @Test
@@ -489,7 +495,10 @@ class AuthRepositoryTest {
 
         // Then
         assertTrue(result is Resource.Error)
-        assertTrue((result as Resource.Error).message!!.contains("Unexpected error"))
+        assertEquals(
+            "No se pudo conectar con el servidor. Verifica tu conexión.",
+            (result as Resource.Error).message
+        )
     }
     // endregion
 
@@ -519,7 +528,7 @@ class AuthRepositoryTest {
 
         // Then
         assertTrue(result is Resource.Error)
-        assertTrue((result as Resource.Error).message!!.contains("Failed to assign role"))
+        assertTrue((result as Resource.Error).message.orEmpty().contains("No se pudo asignar el rol"))
     }
 
     @Test
@@ -532,7 +541,10 @@ class AuthRepositoryTest {
 
         // Then
         assertTrue(result is Resource.Error)
-        assertTrue((result as Resource.Error).message!!.contains("Unexpected error"))
+        assertEquals(
+            "No se pudo conectar con el servidor. Verifica tu conexión.",
+            (result as Resource.Error).message
+        )
     }
 
     @Test
