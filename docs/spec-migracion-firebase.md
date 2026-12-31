@@ -13,7 +13,7 @@
 ### 1.1 Objetivo
 Sustituir por completo el backend REST heredado (`https://tasktallyapp.runasp.net/`, C# + SQL Server) y la capa de sincronización manual (Room + `SyncWorker` + DataStore de tokens) por una arquitectura **serverless offline-first** sobre **Firebase** en el **plan Spark (gratuito)**:
 
-- **Firebase Authentication** (Email/Contraseña para tutores, Anónimo para Gemas).
+- **Firebase Authentication** (Google Sign-In vía Credential Manager para tutores, Anónimo para Gemas).
 - **Cloud Firestore** con caché persistente del SDK y escrituras atómicas en lote (*batched writes*).
 - **Firestore Security Rules** validadas automáticamente contra el Firestore Emulator.
 - **Firebase App Check** (`DebugAppCheckProviderFactory` en debug, `PlayIntegrityAppCheckProviderFactory` en release).
@@ -40,18 +40,18 @@ Sustituir por completo el backend REST heredado (`https://tasktallyapp.runasp.ne
 
 | Aspecto | Tutor (`mentor`) | Gema (`gema`) |
 |---|---|---|
-| Proveedor Firebase Auth | `password` (email + contraseña) | `anonymous` |
-| Entrada en la app | Registro / Login con email y contraseña | Botón *"Soy Gema: escanear QR"* en Login |
+| Proveedor Firebase Auth | `google.com` (Google Sign-In con Credential Manager) | `anonymous` |
+| Entrada en la app | Botón *"Continuar con Google"* en `LoginScreen` (sin `RegisterScreen` ni contraseñas) | Botón *"Soy Gema: escanear QR"* en `LoginScreen` |
 | Identificador de negocio | `uid` de Firebase Auth | `gemaId` (ID de documento en `zonas/{z}/gemas/{gemaId}`) |
 | Identificación en Security Rules | `request.auth.token.firebase.sign_in_provider != 'anonymous'` | `request.auth.token.firebase.sign_in_provider == 'anonymous'` |
 
-### 2.2 Registro e inicio de sesión de tutor (con recuperación idempotente)
-1. El tutor ingresa `nombre`, `email` (obligatorio, validado) y `password` (>= 6 caracteres).
-2. Se ejecuta `firebaseAuth.createUserWithEmailAndPassword(email, password).await()`.
-3. En un solo `WriteBatch` se crean:
-   - `usuarios/{uid}`: `{ nombre, zonaId, createdAt, updatedAt }`
-   - `zonas/{zonaId}`: `{ nombre: "Zona de <nombre>", mentorUid: uid, schemaVersion: 1, createdAt, updatedAt }`
-4. **Recuperación idempotente:** si el paso 2 concluye pero el paso 3 falla (corte de red o cierre de app), al siguiente inicio de sesión el repositorio verifica `usuarios/{uid}`. Si no existe para un usuario no anónimo, recrea el batch `usuarios/{uid}` + `zonas/{zonaId}` antes de emitir sesión lista.
+### 2.2 Inicio de sesión y aprovisionamiento de tutor con Google (Credential Manager)
+1. `GoogleCredentialClient.getGoogleIdToken(filterByAuthorizedAccounts = false)` solicita un `idToken` de Google usando `GetGoogleIdOption` con `R.string.default_web_client_id` y un `Context` de `Activity`.
+2. Se ejecuta `firebaseAuth.signInWithCredential(GoogleAuthProvider.getCredential(idToken, null)).await()`.
+3. Se verifica `usuarios/{uid}` en Firestore. Si **no existe** (primer ingreso o **recuperación idempotente** tras un fallo parcial de red o cierre de app después del paso 2), se ejecuta en un solo `WriteBatch`:
+   - `usuarios/{uid}`: `{ nombre, zonaId, createdAt, updatedAt }` (donde `nombre = firebaseUser.displayName?.trim()?.take(100)?.ifEmpty { "Tutor" } ?: "Tutor"`).
+   - `zonas/{zonaId}`: `{ nombre: "Zona de <nombre>", mentorUid: uid, schemaVersion: 1, createdAt, updatedAt }`.
+4. Al cerrar sesión, además de `firebaseAuth.signOut()`, se llama a `GoogleCredentialClient.clearCredentialState()` para permitir elegir otra cuenta de Google al reingresar.
 
 ### 2.3 Protocolo de vinculación por QR
 
@@ -275,11 +275,12 @@ enum class EstadoEjecucion(val raw: String) {
 
 ### 5.2 Reglas de concurrencia y persistencia del SDK
 1. **Nunca bloquear con `.await()` en escrituras de negocio** (`iniciar`, `completar`, `canjear`, CRUD de tareas/recompensas): en modo avión el `Task` no resuelve hasta reconectar. Ejecutar `batch.commit()` y registrar `addOnFailureListener` para notificar rechazos en `UiState.userMessage` y registrar en `Timber.w`.
-2. **Usar `.await()` únicamente en operaciones estrictamente online:** `signInWithEmailAndPassword`, `createUserWithEmailAndPassword`, `signInAnonymously`, generar QR (`invitaciones/{token}`) y vinculación QR.
+2. **Usar `.await()` únicamente en operaciones estrictamente online:** `signInWithCredential` (Google), `signInAnonymously`, generar QR (`invitaciones/{token}`) y vinculación QR.
 3. **Indicador de sincronización:** los mappers leen `snapshot.metadata.hasPendingWrites()` para exponer un `Boolean` (`isPendingSync`) en modelos de UI sin mantener flags `isPending*` en base de datos.
 4. **Cierre de sesión seguro con Hilt:**
    - Cancelar listeners activos reactivamente mediante `flatMapLatest` sobre el flujo de `FirebaseAuth`.
    - Esperar `firestore.waitForPendingWrites()` con `withTimeoutOrNull(3_000)` antes de `auth.signOut()`; si hay escrituras pendientes sin red, advertir al usuario.
+   - En el tutor, invocar también `GoogleCredentialClient.clearCredentialState()` para permitir cambiar de cuenta de Google al reingresar.
    - **No llamar** a `firestore.terminate()` + `clearPersistence()` en caliente sobre el singleton inyectado por Hilt (invalida la instancia para la siguiente sesión).
 
 ---
@@ -323,12 +324,13 @@ Siguiendo el patrón de **FacturaGo**:
 
 ## 7. Arquitectura Android, contratos Kotlin y Navigation 3
 
-### 7.1 Estructura objetivo bajo `edu.ucne.tasktally`
+### 7.1 Estructura objetivo bajo `com.sagrd.tasktally`
 
 ```text
 data/
   firebase/
     AppCheckInitializer.kt       (en src/debug y src/release)
+    GoogleCredentialClient.kt    (Credential Manager + Google ID)
     QrScannerClientImpl.kt       (play-services-code-scanner)
     mapper/
       ZonaMapper.kt
@@ -356,12 +358,11 @@ presentation/                    (MVI estado único sin Channel + Navigation 3 s
 ### 7.2 Cambios en contratos de `domain/repository/`
 1. **IDs `Int` → `String` (Fase 1):** `userId`, `gemaId`, `mentorId`, `zoneId` en `UserData`, `Zona`, `Gema`, `Mentor`, `TareaGema`, `TareaMentor`, `RecompensaGema`, `RecompensaMentor`, `Transaccion` y firmas de casos de uso y repositorios.
 2. **`AuthRepository`:**
-   - `login(email: String, password: String): Resource<LoginResult>`
-   - `registerTutor(nombre: String, email: String, password: String): Resource<RegisterResult>`
+   - `signInWithGoogle(idToken: String): Resource<LoginResult>`
    - `linkGemaWithQr(payload: QrInvitationPayload): Resource<UserData>`
    - `logout(): Resource<Unit>`
    - `isLoggedIn(): Flow<Boolean>` y `getCurrentUser(): Flow<UserData?>`
-   - Se elimina `getAccessToken()`.
+   - Se eliminan `register(...)` y `getAccessToken()`.
 3. **`GemaRepository` y `MentorRepository`:**
    - Se eliminan `getTareasRemote`, `getRecompensasRemote`, `postPending*` y `deleteAll*`.
    - `observeTareas(zonaId: String, ...)` y `observeRecompensas(zonaId: String)` devuelven `Flow<List<...>>` respaldados por `callbackFlow` + `addSnapshotListener` de Firestore.
@@ -371,7 +372,7 @@ presentation/                    (MVI estado único sin Channel + Navigation 3 s
 
 ### 7.3 Cambios en Navigation 3 (`presentation/navigation/`)
 - **`Screen.kt` (`@Serializable sealed interface Screen : NavKey`):**
-  - Se retira `Screen.ZoneAccess`.
+  - Se retiran `Screen.Register` y `Screen.ZoneAccess`.
   - Se agregan `Screen.ScanQr` (disponible cuando `!isLoggedIn`, `showsBottomBar = false`) y `Screen.GestionGemas` (disponible cuando `isLoggedIn && role == "mentor"`, `showsBottomBar = false` o accesible desde `MentorPerfil`/`Zona`).
   - `Screen.isAllowedFor(isLoggedIn, userRole)` simplifica el control de acceso (ya no existe el estado intermedio `hasZoneAccess == false` porque la Gema solo inicia sesión al vincularse por QR).
 - **`TaskTallyNavDisplay.kt`:** actualiza `entryProvider` y el `LaunchedEffect` de redirección reactiva según el tipo de proveedor Auth.
@@ -385,6 +386,8 @@ presentation/                    (MVI estado único sin Channel + Navigation 3 s
 - `googleServices = "4.4.3"` (`com.google.gms.google-services`)
 - `firebaseBom = "34.4.0"` (`firebase-auth`, `firebase-firestore`, `firebase-appcheck-debug`, `firebase-appcheck-playintegrity`)
 - `kotlinxCoroutinesPlayServices = "1.10.2"` (`org.jetbrains.kotlinx:kotlinx-coroutines-play-services`)
+- `credentials = "1.6.0"` (`androidx.credentials:credentials`, `androidx.credentials:credentials-play-services-auth`)
+- `googleid = "1.1.1"` (`com.google.android.libraries.identity.googleid:googleid`)
 - `playServicesCodeScanner = "16.1.0"` (`com.google.android.gms:play-services-code-scanner`)
 - `zxingCore = "3.5.3"` (`com.google.zxing:core`)
 - `turbine = "1.2.1"` (`app.cash.turbine:turbine` en `testImplementation`)
@@ -394,6 +397,7 @@ Retrofit, `converter-moshi`, `moshi`, `moshi-kotlin-codegen`, `okhttp-logging-in
 
 ### 8.3 Estrategia de `google-services.json` y CI
 - Separar proyecto Firebase **dev** y **prod** mediante `app/src/debug/google-services.json` (dev) y `app/src/release/google-services.json` (prod).
+- Antes de descargar cada `google-services.json`, habilitar los proveedores **Google** y **Anónimo** en *Firebase Authentication* y registrar los **SHA-1** correspondientes (debug / release / Play App Signing) para que el JSON incluya el cliente OAuth tipo 3 que genera el recurso `default_web_client_id`.
 - En `.github/workflows/android-ci.yml`:
   - `build` (JDK **25**): decodificar `GOOGLE_SERVICES_DEBUG_B64` / `GOOGLE_SERVICES_RELEASE_B64` desde GitHub Secrets (o usar `src/debug/google-services.json` de dev si se decide versionar el de dev) antes de ejecutar `:app:lintDebug :app:testDebugUnitTest :app:jacocoTestReport :app:assembleDebug` y `:app:assembleRelease`.
   - `firestore-rules` (JDK **21** + Node.js **22**): ejecutar `npm ci && npm test` dentro de `firestore-tests/` (`firebase emulators:exec --only firestore --project tasktally-test "mocha --timeout 20000 rules.test.js"`) y publicar el resumen en `$GITHUB_STEP_SUMMARY`.
@@ -404,10 +408,10 @@ Retrofit, `converter-moshi`, `moshi`, `moshi-kotlin-codegen`, `okhttp-logging-in
 
 | Fase | Entregables principales | Criterio de salida (Definition of Done) |
 |---|---|---|
-| **Fase 0 — Preparación** | Proyectos Firebase dev/prod, `google-services.json`, `libs.versions.toml`, `FirebaseModule`, `AppCheckInitializer` (`debug`/`release`), persistencia offline en `TaskTallyApplication`, soporte de secretos en `android-ci.yml`. | `lintDebug`, `testDebugUnitTest`, `jacocoTestReport`, `assembleDebug` y `assembleRelease` (R8) en verde en JDK 25 y CI. |
+| **Fase 0 — Preparación** | Proyectos Firebase dev/prod, habilitar **Google** y **Anónimo**, registrar SHA-1 y descargar `google-services.json` (con `default_web_client_id`), `libs.versions.toml` (incluyendo `credentials` y `googleid`), `FirebaseModule`, `AppCheckInitializer` (`debug`/`release`), persistencia offline en `TaskTallyApplication`, soporte de secretos en `android-ci.yml`. | `lintDebug`, `testDebugUnitTest`, `jacocoTestReport`, `assembleDebug` y `assembleRelease` (R8) en verde en JDK 25 y CI. |
 | **Fase 1 — IDs `String`** | Migrar `userId`, `gemaId`, `mentorId`, `zoneId` de `Int` a `String` en `domain/`, `data/` y `presentation/` (manteniendo `remoteId` temporalmente hasta Fase 6). | 0 warnings, todas las pruebas unitarias y Robolectric UI en verde. |
 | **Fase 2 — Security Rules y Emulador** | `firebase.json`, `firestore.rules` completas, `firestore.indexes.json`, `firestore-tests/` (package.json + `rules.test.js`) y job `firestore-rules` en CI. | 100% de los casos positivos y negativos de la sección 10.1 pasan en local y CI. |
-| **Fase 3 — Tutor y Zonas** | `AuthRepositoryImpl` con FirebaseAuth (email/password + recuperación idempotente), `ZonaRepositoryImpl` en Firestore con `ZonaMapper`, quitar `getAccessToken()` y opción Gema de `RegisterScreen`. | Registro, login, recuperación ante fallo parcial y sesión persistente probados. |
+| **Fase 3 — Tutor y Zonas** | `GoogleCredentialClient` (Credential Manager) + `AuthRepositoryImpl` con `signInWithCredential(GoogleAuthProvider)` y aprovisionamiento/recuperación idempotente, `ZonaRepositoryImpl` en Firestore con `ZonaMapper`, quitar `getAccessToken()` y eliminar `RegisterScreen` / `Screen.Register`. | Login con Google, recuperación ante fallo parcial, `clearCredentialState()` en logout y sesión persistente probados. |
 | **Fase 4 — Gemas y QR** | Gestión de Gemas del tutor, generador QR (`zxing:core`), `QrInvitationParser`, `QrScannerClient`, vinculación anónima atómica, nuevas rutas en Navigation 3 (`Screen.ScanQr`, `Screen.GestionGemas`) y eliminación de `ZoneAccessScreen`. | Vinculación real QR entre dos dispositivos/emuladores y revocación inmediata probadas; UI tests de Navigation 3 actualizados. |
 | **Fase 5 — Tareas, Periodicidad y Puntos** | `PeriodoCalculator` puro en `domain/`, `TareaMapper`/`EjecucionMapper`/`RecompensaMapper`/`CanjeMapper`, listeners `callbackFlow`, `FieldValue.increment(...)`, canjes repetibles, manejo de conflictos offline y confirmación de logout para Gema. | Completar y canjear funcionan en modo avión y sincronizan al reconectar; rechazo por conflicto compartida muestra aviso en `SnackbarHost`. |
 | **Fase 6 — Limpieza y App Check** | Eliminar `data/remote/`, `data/local/`, `ApiModule`, `DatabaseModule`, `SyncScheduler`, WorkManager, Retrofit/Moshi/Room/DataStore y tests legacy. Activar App Check (monitoreo → enforcement). Actualizar `android-kotlin-dev.md` y `README.md`. | 0 referencias a Retrofit/Moshi/Room/WorkManager; CI completo (`build` + `firestore-rules`) en verde; APK release optimizado con R8. |
@@ -431,5 +435,5 @@ Cada caso debe tener una prueba dedicada en Mocha contra el Firestore Emulator:
 ### 10.2 Pruebas Android (JUnit 4 + MockK + Turbine + Robolectric + JaCoCo)
 - **Dominio puro:** `PeriodoCalculatorTest` (diaria, días de la semana, lunes semanal, día 1 del mes, años bisiestos, cambio de año, `una_vez`), `QrInvitationParserTest` (JSON válido, versión inválida, campos vacíos/maliciosos) y validaciones de casos de uso.
 - **Repositorios y ViewModels:** pruebas con fakes/mocks y **Turbine** para `callbackFlow` de listeners; pruebas de vinculación QR con `FakeQrScannerClient`.
-- **UI Tests con Robolectric (`app/src/test/`):** actualizar `LoginScreenUiTest` (botón QR), `RegisterScreenUiTest` (solo tutor), `GemaTiendaScreenUiTest` (canjes repetibles sin estado `canjeada`) y `BottomNavBarAndNav3UiTest` (nuevas rutas `ScanQr` / `GestionGemas`).
-- **Eliminados en Fase 6:** `AuthInterceptorTest`, `TokenAuthenticatorTest`, `RemoteDataSourceTest` y `MoshiCodegenTest`.
+- **UI Tests con Robolectric (`app/src/test/`):** actualizar `LoginScreenUiTest` (botón Google + botón QR), `GemaTiendaScreenUiTest` (canjes repetibles sin estado `canjeada`) y `BottomNavBarAndNav3UiTest` (nuevas rutas `ScanQr` / `GestionGemas`, sin `Register` ni `ZoneAccess`).
+- **Eliminados:** `RegisterViewModelTest` y `RegisterScreenUiTest` (en Fase 3 al retirar `RegisterScreen`); `AuthInterceptorTest`, `TokenAuthenticatorTest`, `RemoteDataSourceTest` y `MoshiCodegenTest` (en Fase 6).
