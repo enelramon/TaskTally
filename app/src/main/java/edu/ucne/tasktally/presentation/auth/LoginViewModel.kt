@@ -3,8 +3,8 @@ package edu.ucne.tasktally.presentation.auth
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import edu.ucne.tasktally.data.remote.Resource
-import edu.ucne.tasktally.domain.usecase.gema.CheckGemaZoneAccessUseCase
+import edu.ucne.tasktally.domain.common.Resource
+import edu.ucne.tasktally.domain.usecases.gema.CheckGemaZoneAccessUseCase
 import edu.ucne.tasktally.domain.usecases.auth.GetAuthStatusUseCase
 import edu.ucne.tasktally.domain.usecases.auth.GetCurrentUserUseCase
 import edu.ucne.tasktally.domain.usecases.auth.LoginUseCase

@@ -1,14 +1,24 @@
 package edu.ucne.tasktally.domain.usecases.auth
 
-import edu.ucne.tasktally.data.repositories.AuthRepository
-import edu.ucne.tasktally.data.remote.Resource
-import edu.ucne.tasktally.data.remote.DTOs.auth.RegisterResponse
+import edu.ucne.tasktally.domain.common.Resource
+import edu.ucne.tasktally.domain.models.RegisterResult
+import edu.ucne.tasktally.domain.repository.AuthRepository
 import javax.inject.Inject
 
 class RegisterUseCase @Inject constructor(
     private val authRepository: AuthRepository
 ) {
-    suspend operator fun invoke(username: String, password: String, confirmPassword: String, email: String?, role: String): Resource<RegisterResponse> {
+    private companion object {
+        val EMAIL_REGEX = Regex("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
+    }
+
+    suspend operator fun invoke(
+        username: String,
+        password: String,
+        confirmPassword: String,
+        email: String?,
+        role: String
+    ): Resource<RegisterResult> {
         if (username.isBlank()) {
             return Resource.Error("Username cannot be empty")
         }
@@ -29,7 +39,7 @@ class RegisterUseCase @Inject constructor(
             return Resource.Error("Passwords do not match")
         }
 
-        if (!email.isNullOrBlank() && !isValidEmail(email)) {
+        if (!email.isNullOrBlank() && !isValidEmail(email.trim())) {
             return Resource.Error("Invalid email format")
         }
 
@@ -44,7 +54,5 @@ class RegisterUseCase @Inject constructor(
         return authRepository.register(username.trim(), password, email?.trim(), role.lowercase())
     }
 
-    private fun isValidEmail(email: String): Boolean {
-        return android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches()
-    }
+    private fun isValidEmail(email: String): Boolean = EMAIL_REGEX.matches(email)
 }

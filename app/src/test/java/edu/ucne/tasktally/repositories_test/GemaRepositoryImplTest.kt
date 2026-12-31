@@ -13,7 +13,7 @@ import edu.ucne.tasktally.data.remote.DTOs.gema.tarea.BulkUpdateTareasResponse
 import edu.ucne.tasktally.data.remote.DTOs.gema.tarea.TareaUpdateResult
 import edu.ucne.tasktally.data.remote.DTOs.gema.tarea.TareasGemaResponse
 import edu.ucne.tasktally.data.remote.DTOs.gema.zone.ZoneInfoGemaResponse
-import edu.ucne.tasktally.data.remote.Resource
+import edu.ucne.tasktally.domain.common.Resource
 import edu.ucne.tasktally.data.remote.TaskTallyApi
 import edu.ucne.tasktally.data.repositories.GemaRepositoryImpl
 import io.mockk.coEvery
@@ -323,16 +323,17 @@ class GemaRepositoryImplTest {
         coEvery { authPreferencesManager.updatePuntos(any(), any()) } just Runs
 
         // When
-        repository.canjearRecompensa(recompensaId, gemaId)
+        val result = repository.canjearRecompensa(recompensaId, gemaId)
 
         // Then
+        assertTrue(result is Resource.Success)
         assertTrue(recompensaSlot.captured.canjeada)
         assertTrue(recompensaSlot.captured.isPendingUpdate)
         coVerify { authPreferencesManager.updatePuntos(50, 70) } // 100-50, 20+50
     }
 
     @Test
-    fun `canjearRecompensa no hace nada si recompensa no existe`() = runTest {
+    fun `canjearRecompensa retorna Error si recompensa no existe`() = runTest {
         // Given
         val recompensaId = "recompensa-inexistente"
         val gemaId = 1
@@ -340,15 +341,16 @@ class GemaRepositoryImplTest {
         coEvery { gemaDao.obtenerRecompensaPorId(recompensaId) } returns null
 
         // When
-        repository.canjearRecompensa(recompensaId, gemaId)
+        val result = repository.canjearRecompensa(recompensaId, gemaId)
 
         // Then
+        assertTrue(result is Resource.Error)
         coVerify(exactly = 0) { gemaDao.upsertRecompensa(any()) }
         coVerify(exactly = 0) { authPreferencesManager.updatePuntos(any(), any()) }
     }
 
     @Test
-    fun `canjearRecompensa maneja puntos null correctamente`() = runTest {
+    fun `canjearRecompensa retorna Error si puntos son insuficientes o null`() = runTest {
         // Given
         val recompensaId = "recompensa-123"
         val gemaId = 1
@@ -364,16 +366,94 @@ class GemaRepositoryImplTest {
         )
 
         coEvery { gemaDao.obtenerRecompensaPorId(recompensaId) } returns recompensaEntity
-        coEvery { gemaDao.upsertRecompensa(any()) } just Runs
         coEvery { authPreferencesManager.puntosDisponibles } returns flowOf(null)
         coEvery { authPreferencesManager.puntosGastados } returns flowOf(null)
-        coEvery { authPreferencesManager.updatePuntos(any(), any()) } just Runs
 
         // When
-        repository.canjearRecompensa(recompensaId, gemaId)
+        val result = repository.canjearRecompensa(recompensaId, gemaId)
 
         // Then
-        coVerify { authPreferencesManager.updatePuntos(-30, 30) } // 0-30, 0+30
+        assertTrue(result is Resource.Error)
+        coVerify(exactly = 0) { gemaDao.upsertRecompensa(any()) }
+        coVerify(exactly = 0) { authPreferencesManager.updatePuntos(any(), any()) }
+    }
+
+    @Test
+    fun `canjearRecompensa retorna Error si recompensa ya fue canjeada`() = runTest {
+        // Given
+        val recompensaId = "recompensa-123"
+        val gemaId = 1
+        val recompensaEntity = RecompensaGemaEntity(
+            recompensaId = recompensaId,
+            remoteId = 1,
+            titulo = "Recompensa ya canjeada",
+            descripcion = "Descripcion",
+            precio = 30,
+            canjeada = true,
+            nombreImgVector = "icon",
+            transaccionId = null
+        )
+
+        coEvery { gemaDao.obtenerRecompensaPorId(recompensaId) } returns recompensaEntity
+
+        // When
+        val result = repository.canjearRecompensa(recompensaId, gemaId)
+
+        // Then
+        assertTrue(result is Resource.Error)
+        coVerify(exactly = 0) { gemaDao.upsertRecompensa(any()) }
+        coVerify(exactly = 0) { authPreferencesManager.updatePuntos(any(), any()) }
+    }
+
+    @Test
+    fun `completarTareaGema no acredita puntos duplicados si la tarea ya esta completada`() = runTest {
+        // Given
+        val gemaId = 1
+        val tareaId = "tarea-completada"
+        val tareaEntity = TareaGemaEntity(
+            tareaId = tareaId,
+            remoteId = 1,
+            titulo = "Tarea ya lista",
+            descripcion = "Descripcion",
+            puntos = 50,
+            estado = "completada",
+            dia = "Lunes",
+            nombreImgVector = "icon"
+        )
+
+        coEvery { gemaDao.obtenerTareaPorId(tareaId) } returns tareaEntity
+
+        // When
+        repository.completarTareaGema(gemaId, tareaId)
+
+        // Then
+        coVerify(exactly = 0) { gemaDao.completarTarea(any()) }
+        coVerify(exactly = 0) { authPreferencesManager.updatePuntos(any(), any()) }
+    }
+
+    @Test
+    fun `iniciarTareaGema no reinicia una tarea completada`() = runTest {
+        // Given
+        val gemaId = 1
+        val tareaId = "tarea-completada"
+        val tareaEntity = TareaGemaEntity(
+            tareaId = tareaId,
+            remoteId = 1,
+            titulo = "Tarea ya lista",
+            descripcion = "Descripcion",
+            puntos = 50,
+            estado = "completada",
+            dia = "Lunes",
+            nombreImgVector = "icon"
+        )
+
+        coEvery { gemaDao.obtenerTareaPorId(tareaId) } returns tareaEntity
+
+        // When
+        repository.iniciarTareaGema(gemaId, tareaId)
+
+        // Then
+        coVerify(exactly = 0) { gemaDao.iniciarTarea(any()) }
     }
     // endregion
 

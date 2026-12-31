@@ -1,53 +1,33 @@
 package edu.ucne.tasktally.domain.usecases.gema.zona
 
-import timber.log.Timber
-import edu.ucne.tasktally.data.remote.RemoteDataSource
-import edu.ucne.tasktally.data.remote.Resource
-import edu.ucne.tasktally.data.remote.DTOs.gema.zone.JoinZoneResponse
+import edu.ucne.tasktally.domain.common.Resource
+import edu.ucne.tasktally.domain.models.JoinZoneResult
+import edu.ucne.tasktally.domain.repository.ZonaRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import javax.inject.Inject
 
 class JoinZoneRemoteUseCase @Inject constructor(
-    private val remoteDataSource: RemoteDataSource
+    private val zonaRepository: ZonaRepository
 ) {
-    operator fun invoke(gemaId: Int, zoneCode: String): Flow<Resource<JoinZoneResponse>> = flow {
-        try {
-            // Input validation
-            if (gemaId <= 0) {
-                emit(Resource.Error("ID de gema inválido"))
-                return@flow
-            }
-
-            if (zoneCode.isBlank()) {
-                emit(Resource.Error("El código de zona no puede estar vacío"))
-                return@flow
-            }
-
-            if (zoneCode.length < 3) {
-                emit(Resource.Error("El código de zona debe tener al menos 3 caracteres"))
-                return@flow
-            }
-
-            Timber.d("Intentando unir gema %d a zona", gemaId)
-
-            emit(Resource.Loading())
-            val response = remoteDataSource.joinZone(gemaId, zoneCode.uppercase().trim())
-
-            Timber.d("Gema unida exitosamente a zona (ID: %d)", response.zoneId)
-            emit(Resource.Success(response))
-
-        } catch (e: Exception) {
-            Timber.e(e, "Error al unirse a la zona")
-            val errorMessage = when {
-                e.message?.contains("404") == true -> "Zona no encontrada. Verifica el código"
-                e.message?.contains("409") == true -> "Ya perteneces a esta zona"
-                e.message?.contains("403") == true -> "No tienes permisos para unirte a esta zona"
-                e.message?.contains("400") == true -> "Código de zona inválido"
-                e.message?.contains("network", ignoreCase = true) == true -> "Error de conexión. Verifica tu internet"
-                else -> e.message ?: "Error desconocido al unirse a la zona"
-            }
-            emit(Resource.Error(errorMessage))
+    operator fun invoke(gemaId: Int, zoneCode: String): Flow<Resource<JoinZoneResult>> = flow {
+        if (gemaId <= 0) {
+            emit(Resource.Error("ID de gema inválido"))
+            return@flow
         }
+
+        val normalizedCode = zoneCode.trim().uppercase()
+        if (normalizedCode.isBlank()) {
+            emit(Resource.Error("El código de zona no puede estar vacío"))
+            return@flow
+        }
+
+        if (normalizedCode.length < 3) {
+            emit(Resource.Error("El código de zona debe tener al menos 3 caracteres"))
+            return@flow
+        }
+
+        emit(Resource.Loading())
+        emit(zonaRepository.joinZone(gemaId, normalizedCode))
     }
 }

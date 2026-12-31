@@ -11,11 +11,11 @@ import edu.ucne.tasktally.data.mappers.toEntity
 import edu.ucne.tasktally.data.mappers.toRecompensaGemaDomain
 import edu.ucne.tasktally.data.mappers.toRecompensaGemaEntity
 import edu.ucne.tasktally.data.remote.DTOs.gema.recompensa.CanjearRecompensaRequest
-import edu.ucne.tasktally.data.remote.DTOs.gema.tarea.BulkUpdateTareasResponse
 import edu.ucne.tasktally.data.remote.DTOs.gema.tarea.UpdateTareaEstadoRequest
-import edu.ucne.tasktally.data.remote.Resource
 import edu.ucne.tasktally.data.remote.TaskTallyApi
+import edu.ucne.tasktally.domain.common.Resource
 import edu.ucne.tasktally.domain.models.RecompensaGema
+import edu.ucne.tasktally.domain.models.SyncSummary
 import edu.ucne.tasktally.domain.models.TareaGema
 import edu.ucne.tasktally.domain.models.Zona
 import edu.ucne.tasktally.domain.repository.GemaRepository
@@ -66,20 +66,26 @@ class GemaRepositoryImpl @Inject constructor(
 
 
     override suspend fun iniciarTareaGema(gemaId: Int, tareaId: String) {
+        val tarea = gemaDao.obtenerTareaPorId(tareaId)
+        if (tarea != null && tarea.estado.equals("completada", ignoreCase = true)) {
+            return
+        }
         gemaDao.iniciarTarea(tareaId)
     }
 
     override suspend fun completarTareaGema(gemaId: Int, tareaId: String) {
-        val tarea = gemaDao.obtenerTareaPorId(tareaId)
-        tarea?.let {
-            gemaDao.completarTarea(tareaId)
-
-            val puntosDisponibles = authPreferencesManager.puntosDisponibles.first() ?: 0
-            val newPuntosDisponibles = puntosDisponibles + it.puntos
-            val puntosGastados = authPreferencesManager.puntosGastados.first() ?: 0
-
-            authPreferencesManager.updatePuntos(newPuntosDisponibles, puntosGastados)
+        val tarea = gemaDao.obtenerTareaPorId(tareaId) ?: return
+        if (tarea.estado.equals("completada", ignoreCase = true)) {
+            return
         }
+
+        gemaDao.completarTarea(tareaId)
+
+        val puntosDisponibles = authPreferencesManager.puntosDisponibles.first() ?: 0
+        val newPuntosDisponibles = puntosDisponibles + tarea.puntos.coerceAtLeast(0)
+        val puntosGastados = authPreferencesManager.puntosGastados.first() ?: 0
+
+        authPreferencesManager.updatePuntos(newPuntosDisponibles, puntosGastados)
     }
 
     override suspend fun getRecompensasRemote(gemaId: Int): Resource<List<RecompensaGema>> {
@@ -114,23 +120,38 @@ class GemaRepositoryImpl @Inject constructor(
             list.map { it.toRecompensaGemaDomain() }
         }
 
-    override suspend fun canjearRecompensa(recompensaId: String, gemaId: Int) {
+    override suspend fun canjearRecompensa(recompensaId: String, gemaId: Int): Resource<Unit> {
         val recompensa = gemaDao.obtenerRecompensaPorId(recompensaId)
-        recompensa?.let {
-            val updatedRecompensa = it.copy(
-                canjeada = true,
-                isPendingUpdate = true,
-            )
-            gemaDao.upsertRecompensa(updatedRecompensa)
+            ?: return Resource.Error("Recompensa no encontrada")
 
-            val puntosDisponibles = authPreferencesManager.puntosDisponibles.first() ?: 0
-            val puntosGastados = authPreferencesManager.puntosGastados.first() ?: 0
-
-            val newPuntosDisponibles = puntosDisponibles - it.precio
-            val newPuntosGastados = puntosGastados + it.precio
-
-            authPreferencesManager.updatePuntos(newPuntosDisponibles, newPuntosGastados)
+        if (recompensa.canjeada) {
+            return Resource.Error("Esta recompensa ya fue canjeada")
         }
+
+        if (recompensa.precio <= 0) {
+            return Resource.Error("El precio de la recompensa debe ser mayor a cero")
+        }
+
+        val puntosDisponibles = authPreferencesManager.puntosDisponibles.first() ?: 0
+        val puntosGastados = authPreferencesManager.puntosGastados.first() ?: 0
+
+        if (puntosDisponibles < recompensa.precio) {
+            return Resource.Error(
+                "No tienes suficientes puntos. Necesitas ${recompensa.precio} puntos y tienes $puntosDisponibles."
+            )
+        }
+
+        val updatedRecompensa = recompensa.copy(
+            canjeada = true,
+            isPendingUpdate = true,
+        )
+        gemaDao.upsertRecompensa(updatedRecompensa)
+
+        val newPuntosDisponibles = puntosDisponibles - recompensa.precio
+        val newPuntosGastados = puntosGastados + recompensa.precio
+
+        authPreferencesManager.updatePuntos(newPuntosDisponibles, newPuntosGastados)
+        return Resource.Success(Unit)
     }
     //endregion
 
@@ -165,12 +186,12 @@ class GemaRepositoryImpl @Inject constructor(
         )
     }
 
-    override suspend fun postPendingEstadosTareas(gemaId: Int): Resource<BulkUpdateTareasResponse> {
+    override suspend fun postPendingEstadosTareas(gemaId: Int): Resource<SyncSummary> {
         return try {
             val pendingTareas = gemaDao.getPendingUpdateTareas()
 
             if (pendingTareas.isEmpty()) {
-                return Resource.Success(BulkUpdateTareasResponse(0, 0, emptyList()))
+                return Resource.Success(SyncSummary(0, 0))
             }
 
             val updateRequests = pendingTareas.mapNotNull { tarea ->
@@ -183,7 +204,7 @@ class GemaRepositoryImpl @Inject constructor(
             }
 
             if (updateRequests.isEmpty()) {
-                return Resource.Success(BulkUpdateTareasResponse(0, 0, emptyList()))
+                return Resource.Success(SyncSummary(0, 0))
             }
 
             val response = api.bulkUpdateEstadoTareas(gemaId, updateRequests)
@@ -206,7 +227,12 @@ class GemaRepositoryImpl @Inject constructor(
                             )
                         }
 
-                    Resource.Success(bulkResponse)
+                    Resource.Success(
+                        SyncSummary(
+                            successful = bulkResponse.successful,
+                            failed = bulkResponse.failed
+                        )
+                    )
                 } ?: Resource.Error(ERROR_NULL_RESPONSE_BODY)
             } else {
                 Resource.Error("API call failed: ${response.errorBody()?.string()}")

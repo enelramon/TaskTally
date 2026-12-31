@@ -1,15 +1,11 @@
 package edu.ucne.tasktally.domain.repository
 
-import edu.ucne.tasktally.data.remote.DTOs.mentor.tareas.BulkTareasResponse
-import edu.ucne.tasktally.data.remote.DTOs.mentor.recompensa.BulkRecompensasResponse
-import edu.ucne.tasktally.data.remote.DTOs.mentor.zone.UpdateZoneCodeResponse
-import edu.ucne.tasktally.data.remote.DTOs.mentor.zone.UpdateZoneResponse
-import edu.ucne.tasktally.data.remote.Resource
+import edu.ucne.tasktally.domain.common.Resource
 import edu.ucne.tasktally.domain.models.RecompensaMentor
+import edu.ucne.tasktally.domain.models.SyncSummary
 import edu.ucne.tasktally.domain.models.TareaMentor
 import edu.ucne.tasktally.domain.models.Zona
 import kotlinx.coroutines.flow.Flow
-
 
 interface MentorRepository {
     //region Tareas
@@ -30,16 +26,13 @@ interface MentorRepository {
     suspend fun deleteAllRecompensasLocal()
     //endregion
 
-    //region zona
+    //region Zona
     suspend fun getZoneInfo(mentorId: Int, zoneId: Int): Zona
-    suspend fun updateZoneCode(mentorId: Int): Resource<UpdateZoneCodeResponse>
-    suspend fun updateZoneName(mentorId: Int, zoneName: String): Resource<UpdateZoneResponse>
+    suspend fun updateZoneCode(mentorId: Int): Resource<String>
+    suspend fun updateZoneName(mentorId: Int, zoneName: String): Resource<String>
     //endregion
 
     suspend fun getTareasRecompensasMentor(mentorId: Int): Resource<Unit>
-    suspend fun postPendingTareas(zoneId: Int, mentorId: Int): Resource<BulkTareasResponse>
-    suspend fun postPendingRecompensas(
-        zoneId: Int,
-        mentorId: Int
-    ): Resource<BulkRecompensasResponse>
+    suspend fun postPendingTareas(zoneId: Int, mentorId: Int): Resource<SyncSummary>
+    suspend fun postPendingRecompensas(zoneId: Int, mentorId: Int): Resource<SyncSummary>
 }

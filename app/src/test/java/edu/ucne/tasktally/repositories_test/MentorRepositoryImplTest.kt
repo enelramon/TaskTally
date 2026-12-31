@@ -16,7 +16,7 @@ import edu.ucne.tasktally.data.remote.DTOs.mentor.tareas.TareaOperationResult
 import edu.ucne.tasktally.data.remote.DTOs.mentor.zone.UpdateZoneCodeResponse
 import edu.ucne.tasktally.data.remote.DTOs.mentor.zone.UpdateZoneResponse
 import edu.ucne.tasktally.data.remote.DTOs.mentor.zone.ZoneInfoMentorResponse
-import edu.ucne.tasktally.data.remote.Resource
+import edu.ucne.tasktally.domain.common.Resource
 import edu.ucne.tasktally.data.remote.TaskTallyApi
 import edu.ucne.tasktally.data.repositories.MentorRepositoryImpl
 import edu.ucne.tasktally.domain.models.RecompensaMentor
@@ -491,7 +491,7 @@ class MentorRepositoryImplTest {
 
         // Then
         assertTrue(result is Resource.Success)
-        assertEquals("NEWCODE123", (result as Resource.Success).data?.zoneCode)
+        assertEquals("NEWCODE123", (result as Resource.Success).data)
     }
 
     @Test
@@ -554,7 +554,7 @@ class MentorRepositoryImplTest {
 
         // Then
         assertTrue(result is Resource.Success)
-        assertEquals(newName, (result as Resource.Success).data?.zoneName)
+        assertEquals(newName, (result as Resource.Success).data)
     }
 
     @Test

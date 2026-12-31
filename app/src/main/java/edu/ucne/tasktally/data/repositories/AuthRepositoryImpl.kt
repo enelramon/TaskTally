@@ -2,8 +2,18 @@ package edu.ucne.tasktally.data.repositories
 
 import edu.ucne.tasktally.data.local.preferences.AuthPreferencesManager
 import edu.ucne.tasktally.data.remote.AuthApi
-import edu.ucne.tasktally.data.remote.DTOs.auth.*
-import edu.ucne.tasktally.data.remote.Resource
+import edu.ucne.tasktally.data.remote.DTOs.auth.AssignRoleRequest
+import edu.ucne.tasktally.data.remote.DTOs.auth.LoginRequest
+import edu.ucne.tasktally.data.remote.DTOs.auth.LogoutRequest
+import edu.ucne.tasktally.data.remote.DTOs.auth.RefreshTokenRequest
+import edu.ucne.tasktally.data.remote.DTOs.auth.RefreshTokenResponse
+import edu.ucne.tasktally.data.remote.DTOs.auth.RegisterRequest
+import edu.ucne.tasktally.data.remote.DTOs.auth.UserInfo
+import edu.ucne.tasktally.domain.common.Resource
+import edu.ucne.tasktally.domain.models.LoginResult
+import edu.ucne.tasktally.domain.models.RegisterResult
+import edu.ucne.tasktally.domain.models.UserData
+import edu.ucne.tasktally.domain.repository.AuthRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -11,11 +21,12 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class AuthRepository @Inject constructor(
+class AuthRepositoryImpl @Inject constructor(
     private val authApi: AuthApi,
     private val authPreferencesManager: AuthPreferencesManager
-) {
-    suspend fun login(username: String, password: String): Resource<LoginResponse> {
+) : AuthRepository {
+
+    override suspend fun login(username: String, password: String): Resource<LoginResult> {
         return try {
             val response = authApi.login(LoginRequest(username, password))
             val loginResponse = response.body()
@@ -32,11 +43,17 @@ class AuthRepository @Inject constructor(
                         mentorId = loginResponse.user.mentorId,
                         gemaId = loginResponse.user.gemaId,
                         zoneId = loginResponse.user.zoneId,
-
                         puntosDisponibles = loginResponse.user.puntosDisponibles,
                         puntosGastados = loginResponse.user.puntosGastados
                     )
-                    Resource.Success(loginResponse)
+                    Resource.Success(
+                        LoginResult(
+                            message = loginResponse.message,
+                            userId = loginResponse.user.userId,
+                            username = loginResponse.user.userName,
+                            role = loginResponse.user.role
+                        )
+                    )
                 } else {
                     Resource.Error(loginResponse.message ?: "Login failed")
                 }
@@ -48,13 +65,27 @@ class AuthRepository @Inject constructor(
         }
     }
 
-    suspend fun register(username: String, password: String, email: String?, role: String): Resource<RegisterResponse> {
+    override suspend fun register(
+        username: String,
+        password: String,
+        email: String?,
+        role: String
+    ): Resource<RegisterResult> {
         return try {
             val response = authApi.register(RegisterRequest(username, password, email, role))
             val registerResponse = response.body()
             if (response.isSuccessful && registerResponse != null) {
                 if (registerResponse.success) {
-                    Resource.Success(registerResponse)
+                    Resource.Success(
+                        RegisterResult(
+                            message = registerResponse.message,
+                            userId = registerResponse.userId,
+                            role = registerResponse.role,
+                            zoneId = registerResponse.zoneId,
+                            zoneName = registerResponse.zoneName,
+                            joinCode = registerResponse.joinCode
+                        )
+                    )
                 } else {
                     Resource.Error(registerResponse.message ?: "Registration failed")
                 }
@@ -94,7 +125,7 @@ class AuthRepository @Inject constructor(
         }
     }
 
-    suspend fun logout(): Resource<Unit> {
+    override suspend fun logout(): Resource<Unit> {
         return try {
             val refreshToken = authPreferencesManager.refreshToken.first()
             if (!refreshToken.isNullOrEmpty()) {
@@ -109,11 +140,11 @@ class AuthRepository @Inject constructor(
         }
     }
 
-    fun isLoggedIn(): Flow<Boolean> = authPreferencesManager.isLoggedIn
+    override fun isLoggedIn(): Flow<Boolean> = authPreferencesManager.isLoggedIn
 
-    fun getAccessToken(): Flow<String?> = authPreferencesManager.accessToken
+    override fun getAccessToken(): Flow<String?> = authPreferencesManager.accessToken
 
-    fun getCurrentUser(): Flow<UserData> {
+    override fun getCurrentUser(): Flow<UserData> {
         return combine(
             combine(
                 authPreferencesManager.userId,
@@ -177,17 +208,3 @@ class AuthRepository @Inject constructor(
         }
     }
 }
-
-data class UserData(
-    val userId: Int?,
-    val username: String?,
-    val email: String?,
-    val role: String?,
-    val mentorId: Int?,
-    val gemaId: Int?,
-    val zoneId: Int?,
-
-    val puntosTotales: Int?,
-    val puntosDisponibles: Int?,
-    val puntosGastados: Int?
-)

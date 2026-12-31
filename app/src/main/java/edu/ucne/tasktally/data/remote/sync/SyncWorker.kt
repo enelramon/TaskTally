@@ -6,8 +6,8 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
-import edu.ucne.tasktally.data.remote.Resource
-import edu.ucne.tasktally.data.repositories.AuthRepository
+import edu.ucne.tasktally.domain.common.Resource
+import edu.ucne.tasktally.domain.repository.AuthRepository
 import edu.ucne.tasktally.domain.repository.GemaRepository
 import edu.ucne.tasktally.domain.repository.MentorRepository
 import kotlinx.coroutines.flow.first

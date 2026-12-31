@@ -1,17 +1,12 @@
 package edu.ucne.tasktally.domain.usecases.sync
 
-import android.content.Context
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkManager
-import dagger.hilt.android.qualifiers.ApplicationContext
-import edu.ucne.tasktally.data.remote.sync.SyncWorker
+import edu.ucne.tasktally.domain.sync.SyncScheduler
 import javax.inject.Inject
 
 class TriggerSyncUseCase @Inject constructor(
-    @ApplicationContext private val context: Context
+    private val syncScheduler: SyncScheduler
 ) {
-    operator fun invoke(){
-        val req = OneTimeWorkRequestBuilder<SyncWorker>().build()
-        WorkManager.getInstance(context).enqueue(req)
+    operator fun invoke() {
+        syncScheduler.enqueueSync()
     }
 }

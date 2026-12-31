@@ -6,7 +6,10 @@ import javax.inject.Inject
 
 class UpdateRecompensaMentorUseCase @Inject constructor(
     private val repo: MentorRepository
-)  {
-    suspend operator fun invoke(recompensa: RecompensaMentor) =
+) {
+    suspend operator fun invoke(recompensa: RecompensaMentor) {
+        require(recompensa.titulo.isNotBlank()) { "El título de la recompensa es requerido" }
+        require(recompensa.precio > 0) { "El precio de la recompensa debe ser mayor a cero" }
         repo.updateRecompensaLocal(recompensa)
+    }
 }

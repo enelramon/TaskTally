@@ -9,8 +9,8 @@ import edu.ucne.tasktally.data.remote.DTOs.auth.RefreshTokenResponse
 import edu.ucne.tasktally.data.remote.DTOs.auth.RegisterRequest
 import edu.ucne.tasktally.data.remote.DTOs.auth.RegisterResponse
 import edu.ucne.tasktally.data.remote.DTOs.auth.UserInfo
-import edu.ucne.tasktally.data.remote.Resource
-import edu.ucne.tasktally.data.repositories.AuthRepository
+import edu.ucne.tasktally.domain.common.Resource
+import edu.ucne.tasktally.data.repositories.AuthRepositoryImpl
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -34,7 +34,7 @@ class AuthRepositoryTest {
     @get:Rule
     val instantExecutorRule = InstantTaskExecutorRule()
 
-    private lateinit var repository: AuthRepository
+    private lateinit var repository: AuthRepositoryImpl
     private lateinit var authApi: AuthApi
     private lateinit var authPreferencesManager: AuthPreferencesManager
 
@@ -42,7 +42,7 @@ class AuthRepositoryTest {
     fun setup() {
         authApi = mockk(relaxed = true)
         authPreferencesManager = mockk(relaxed = true)
-        repository = AuthRepository(authApi, authPreferencesManager)
+        repository = AuthRepositoryImpl(authApi, authPreferencesManager)
     }
 
     // region Login Tests
@@ -83,7 +83,9 @@ class AuthRepositoryTest {
 
         // Then
         assertTrue(result is Resource.Success)
-        assertEquals(loginResponse, (result as Resource.Success).data)
+        assertEquals(1, (result as Resource.Success).data?.userId)
+        assertEquals(username, result.data?.username)
+        assertEquals("mentor", result.data?.role)
         coVerify {
             authPreferencesManager.saveAuthData(
                 accessToken = "access_token_123",
@@ -180,7 +182,7 @@ class AuthRepositoryTest {
 
         // Then
         assertTrue(result is Resource.Success)
-        assertEquals(registerResponse, (result as Resource.Success).data)
+        assertEquals("Registration successful", (result as Resource.Success).data?.message)
         assertEquals(1, result.data?.userId)
         assertEquals("mentor", result.data?.role)
         assertEquals(1, result.data?.zoneId)

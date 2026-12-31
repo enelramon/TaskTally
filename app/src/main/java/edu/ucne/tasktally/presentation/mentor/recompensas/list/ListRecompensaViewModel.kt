@@ -93,10 +93,10 @@ class ListRecompensaViewModel @Inject constructor(
                 withContext(Dispatchers.IO) {
                     observeRecompensasByMentorIdUseCase(mentorId).collect { recompensasMentor ->
                         val (message, error) = when (syncResult) {
-                            is edu.ucne.tasktally.data.remote.Resource.Success -> {
+                            is edu.ucne.tasktally.domain.common.Resource.Success -> {
                                 Pair("Datos sincronizados correctamente", null)
                             }
-                            is edu.ucne.tasktally.data.remote.Resource.Error -> {
+                            is edu.ucne.tasktally.domain.common.Resource.Error -> {
                                 Pair(null, "Error de sincronización: ${syncResult.message}. Mostrando datos locales.")
                             }
                             else -> Pair(null, null)

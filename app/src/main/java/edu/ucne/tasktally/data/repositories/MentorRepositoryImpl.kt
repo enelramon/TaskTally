@@ -10,18 +10,15 @@ import edu.ucne.tasktally.data.mappers.toDomain
 import edu.ucne.tasktally.data.mappers.toEntity
 import edu.ucne.tasktally.data.mappers.toZonaDomain
 import edu.ucne.tasktally.data.remote.DTOs.mentor.tareas.BulkTareasRequest
-import edu.ucne.tasktally.data.remote.DTOs.mentor.tareas.BulkTareasResponse
 import edu.ucne.tasktally.data.remote.DTOs.mentor.tareas.TareaOperationDto
 import edu.ucne.tasktally.data.remote.DTOs.mentor.recompensa.BulkRecompensasRequest
-import edu.ucne.tasktally.data.remote.DTOs.mentor.recompensa.BulkRecompensasResponse
 import edu.ucne.tasktally.data.remote.DTOs.mentor.recompensa.RecompensaOperationDto
-import edu.ucne.tasktally.data.remote.DTOs.mentor.zone.UpdateZoneCodeResponse
 import edu.ucne.tasktally.data.remote.DTOs.mentor.zone.UpdateZoneRequest
-import edu.ucne.tasktally.data.remote.DTOs.mentor.zone.UpdateZoneResponse
-import edu.ucne.tasktally.data.remote.Resource
 import edu.ucne.tasktally.data.remote.TaskTallyApi
 import edu.ucne.tasktally.data.util.RepositoryConstants
+import edu.ucne.tasktally.domain.common.Resource
 import edu.ucne.tasktally.domain.models.RecompensaMentor
+import edu.ucne.tasktally.domain.models.SyncSummary
 import edu.ucne.tasktally.domain.models.TareaMentor
 import edu.ucne.tasktally.domain.models.Zona
 import edu.ucne.tasktally.domain.repository.MentorRepository
@@ -140,12 +137,12 @@ class MentorRepositoryImpl @Inject constructor(
         )
     }
 
-    override suspend fun updateZoneCode(mentorId: Int): Resource<UpdateZoneCodeResponse> {
+    override suspend fun updateZoneCode(mentorId: Int): Resource<String> {
         return try {
             val response = api.updateZoneCode(mentorId)
             if (response.isSuccessful) {
                 response.body()?.let {
-                    Resource.Success(it)
+                    Resource.Success(it.zoneCode)
                 } ?: Resource.Error(RepositoryConstants.ERROR_NULL_RESPONSE_BODY)
             } else {
                 Resource.Error("${RepositoryConstants.ERROR_UPDATE_ZONE_CODE}${response.errorBody()?.string()}")
@@ -158,14 +155,14 @@ class MentorRepositoryImpl @Inject constructor(
     override suspend fun updateZoneName(
         mentorId: Int,
         zoneName: String
-    ): Resource<UpdateZoneResponse> {
+    ): Resource<String> {
         return try {
             val request = UpdateZoneRequest(zoneName)
             val response = api.updateZoneName(mentorId, request)
 
             if (response.isSuccessful) {
                 response.body()?.let {
-                    Resource.Success(it)
+                    Resource.Success(it.zoneName)
                 } ?: Resource.Error(RepositoryConstants.ERROR_NULL_RESPONSE_BODY)
             } else {
                 Resource.Error("${RepositoryConstants.ERROR_UPDATE_ZONE_NAME}${response.errorBody()?.string()}")
@@ -237,7 +234,7 @@ class MentorRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun postPendingTareas(zoneId:Int,mentorId: Int): Resource<BulkTareasResponse> {
+    override suspend fun postPendingTareas(zoneId: Int, mentorId: Int): Resource<SyncSummary> {
         if (mentorId == 0) {
             return Resource.Error(RepositoryConstants.ERROR_NO_MENTOR_ID)
         }
@@ -299,7 +296,7 @@ class MentorRepositoryImpl @Inject constructor(
             }
 
             if (allOperations.isEmpty()) {
-                return Resource.Success(BulkTareasResponse(0, 0, emptyList()))
+                return Resource.Success(SyncSummary(0, 0))
             }
 
             val bulkRequest = BulkTareasRequest(
@@ -350,7 +347,12 @@ class MentorRepositoryImpl @Inject constructor(
                             }
                         }
                     }
-                    Resource.Success(bulkResponse)
+                    Resource.Success(
+                        SyncSummary(
+                            successful = bulkResponse.successful,
+                            failed = bulkResponse.failed
+                        )
+                    )
                 } ?: Resource.Error(RepositoryConstants.ERROR_NULL_RESPONSE_BODY)
             } else {
                 Resource.Error("${RepositoryConstants.ERROR_API_CALL_FAILED}${response.errorBody()?.string()}")
@@ -360,7 +362,7 @@ class MentorRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun postPendingRecompensas(zoneId:Int, mentorId: Int): Resource<BulkRecompensasResponse> {
+    override suspend fun postPendingRecompensas(zoneId: Int, mentorId: Int): Resource<SyncSummary> {
         if (mentorId == 0) {
             return Resource.Error(RepositoryConstants.ERROR_NO_MENTOR_ID)
         }
@@ -419,7 +421,7 @@ class MentorRepositoryImpl @Inject constructor(
             }
 
             if (allOperations.isEmpty()) {
-                return Resource.Success(BulkRecompensasResponse(0, 0, emptyList()))
+                return Resource.Success(SyncSummary(0, 0))
             }
 
             val bulkRequest = BulkRecompensasRequest(
@@ -470,7 +472,12 @@ class MentorRepositoryImpl @Inject constructor(
                             }
                         }
                     }
-                    Resource.Success(bulkResponse)
+                    Resource.Success(
+                        SyncSummary(
+                            successful = bulkResponse.successful,
+                            failed = bulkResponse.failed
+                        )
+                    )
                 } ?: Resource.Error(RepositoryConstants.ERROR_NULL_RESPONSE_BODY)
             } else {
                 Resource.Error("${RepositoryConstants.ERROR_API_CALL_FAILED}${response.errorBody()?.string()}")
