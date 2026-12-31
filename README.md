@@ -9,12 +9,11 @@ Las Gemas ganan puntos al completar tareas y pueden canjearlos por recompensas d
 
 - **Android Studio**
 - **Kotlin**
-- **Jetpack Compose**
-- **Room Database**
-- **Retrofit**
+- **Jetpack Compose** (+ Navigation 3)
 - **Hilt**
-- **SQL Server**
-- **C#** (para la API)
+- **Firebase Authentication** (Email/Contraseña y Anónimo)
+- **Cloud Firestore** (offline-first, con Security Rules)
+- **Firebase App Check** y **Crashlytics**
 
 ---
 
