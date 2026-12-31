@@ -1,6 +1,6 @@
 # Especificación Técnica (Spec): Migración de TaskTally a Firebase
 
-- **Estado:** Borrador listo para implementación
+- **Estado:** En implementación; el progreso está en [plan-migracion-firebase.md](plan-migracion-firebase.md#progreso)
 - **Base del repositorio:** `master` (AGP `9.0.1`, Gradle `9.1.0`, Built-in Kotlin `2.2.21`, KSP `2.3.6`, Hilt `2.59.2`, Navigation 3 `1.2.2`, R8 activo, Robolectric `4.18.1`, JaCoCo `0.8.14`)
 - **Documento origen:** [plan-migracion-firebase.md](./plan-migracion-firebase.md)
 - **Referencia arquitectónica probada:** `FacturaGo` (Firebase BoM `34.4.0`, `google-services` `4.4.3`, `AppCheckInitializer` por variante, mappers explícitos sin `toObject()`, emulador Firestore en CI)
