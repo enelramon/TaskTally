@@ -18,7 +18,7 @@ jobs:
   build:
     name: Build & Test
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
 
     steps:
       - name: Checkout
@@ -49,10 +49,115 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
-      # Un solo invocation de Gradle evita reconfigurar el proyecto varias veces.
-      # assembleRelease valida R8 (APK sin firmar).
-      - name: Test, lint and assemble
-        run: ./gradlew :app:lintDebug testDebugUnitTest assembleDebug assembleRelease --stacktrace
+      - name: Test, coverage, lint and debug APK
+        run: ./gradlew :app:lintDebug :app:testDebugUnitTest :app:jacocoTestReport :app:assembleDebug --stacktrace
+
+      # Invocación separada para evitar condiciones de carrera entre lintDebug y Hilt release.
+      - name: Assemble release APK (R8)
+        run: ./gradlew :app:assembleRelease --stacktrace
+
+      - name: Publish test and coverage summary
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import glob
+          import os
+          import xml.etree.ElementTree as ET
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if not summary_path:
+              raise SystemExit(0)
+
+          xml_files = sorted(glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml"))
+          total = failures = errors = skipped = 0
+          total_time = 0.0
+          suites = []
+          failed_cases = []
+
+          for path in xml_files:
+              root = ET.parse(path).getroot()
+              name = root.attrib.get("name", os.path.basename(path)).split(".")[-1]
+              t = int(root.attrib.get("tests", 0))
+              f = int(root.attrib.get("failures", 0))
+              e = int(root.attrib.get("errors", 0))
+              s = int(root.attrib.get("skipped", 0))
+              dur = float(root.attrib.get("time", 0.0))
+
+              total += t
+              failures += f
+              errors += e
+              skipped += s
+              total_time += dur
+              suites.append((name, t, f + e, s, dur))
+
+              for tc in root.findall("testcase"):
+                  fail = tc.find("failure")
+                  err = tc.find("error")
+                  node = fail if fail is not None else err
+                  if node is not None:
+                      msg = (node.attrib.get("message") or (node.text or "")).strip().splitlines()
+                      first_line = msg[0] if msg else "Error sin mensaje"
+                      failed_cases.append((name, tc.attrib.get("name", ""), first_line))
+
+          passed = total - failures - errors - skipped
+          badge = "✅" if (failures + errors == 0 and total > 0) else "❌"
+
+          lines = [
+              f"## {badge} Resultados de Pruebas — TaskTally",
+              "",
+              "| Total | Pasadas | Fallidas | Errores | Omitidas | Duración |",
+              "|------:|--------:|---------:|--------:|---------:|---------:|",
+              f"| **{total}** | {passed} | {failures} | {errors} | {skipped} | {total_time:.2f}s |",
+              "",
+          ]
+
+          jacoco_xml = "app/build/reports/jacoco/jacocoTestReport/jacocoTestReport.xml"
+          if os.path.exists(jacoco_xml):
+              jroot = ET.parse(jacoco_xml).getroot()
+              labels = {
+                  "LINE": "Líneas",
+                  "BRANCH": "Ramas",
+                  "METHOD": "Métodos",
+                  "INSTRUCTION": "Instrucciones",
+              }
+              lines.append("### 📊 Cobertura JaCoCo (Unit + Robolectric UI)")
+              lines.append("")
+              lines.append("| Métrica | Cubierto | Total | Cobertura |")
+              lines.append("|---------|---------:|------:|----------:|")
+              for counter in jroot.findall("counter"):
+                  ctype = counter.attrib.get("type")
+                  if ctype in labels:
+                      missed = int(counter.attrib.get("missed", 0))
+                      covered = int(counter.attrib.get("covered", 0))
+                      all_cnt = missed + covered
+                      pct = (covered / all_cnt * 100.0) if all_cnt else 0.0
+                      lines.append(f"| {labels[ctype]} | {covered} | {all_cnt} | **{pct:.1f}%** |")
+              lines.append("")
+
+          if failed_cases:
+              lines.append("### ❌ Pruebas fallidas")
+              lines.append("")
+              for suite_name, case_name, reason in failed_cases:
+                  lines.append(f"- **`{suite_name}`** → `{case_name}`: {reason}")
+              lines.append("")
+
+          if suites:
+              lines.append("<details>")
+              lines.append(f"<summary>Desglose por suite ({len(suites)} suites)</summary>")
+              lines.append("")
+              lines.append("| Estado | Suite | Tests | Fallos | Omitidas | Tiempo |")
+              lines.append("|:------:|-------|------:|-------:|---------:|-------:|")
+              for name, t, bad, s, dur in suites:
+                  icon = "✅" if bad == 0 else "❌"
+                  lines.append(f"| {icon} | `{name}` | {t} | {bad} | {s} | {dur:.2f}s |")
+              lines.append("")
+              lines.append("</details>")
+              lines.append("")
+
+          with open(summary_path, "a", encoding="utf-8") as fh:
+              fh.write("\n".join(lines) + "\n")
+          PY
 
       - name: Upload test reports
         if: always()
@@ -60,6 +165,15 @@ jobs:
         with:
           name: unit-test-reports
           path: app/build/reports/tests/
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Upload JaCoCo coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jacoco-coverage-report
+          path: app/build/reports/jacoco/jacocoTestReport/
           retention-days: 7
           if-no-files-found: ignore
 

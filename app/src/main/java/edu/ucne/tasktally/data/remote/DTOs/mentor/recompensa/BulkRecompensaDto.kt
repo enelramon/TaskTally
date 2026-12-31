@@ -1,7 +1,10 @@
 package edu.ucne.tasktally.data.remote.DTOs.mentor.recompensa
 
+import com.squareup.moshi.JsonClass
+
 import com.squareup.moshi.Json
 
+@JsonClass(generateAdapter = true)
 data class BulkRecompensasRequest(
     @Json(name = "mentorId") val mentorId: Int,
 
@@ -9,6 +12,7 @@ data class BulkRecompensasRequest(
     @Json(name = "recompensas") val recompensas: List<RecompensaOperationDto>
 )
 
+@JsonClass(generateAdapter = true)
 data class RecompensaOperationDto(
     @Json(name = "accion") val accion: String, // "create", "update", "delete"
     @Json(name = "recompensaId") val recompensaId: Int?,
@@ -20,12 +24,14 @@ data class RecompensaOperationDto(
     val nombreImgVector: String?
 )
 
+@JsonClass(generateAdapter = true)
 data class BulkRecompensasResponse(
     @Json(name = "successful") val successful: Int,
     @Json(name = "failed") val failed: Int,
     @Json(name = "results") val results: List<RecompensaOperationResult>
 )
 
+@JsonClass(generateAdapter = true)
 data class RecompensaOperationResult(
     @Json(name = "accion") val accion: String,
     @Json(name = "titulo") val titulo: String?,

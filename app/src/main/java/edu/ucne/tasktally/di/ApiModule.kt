@@ -2,7 +2,6 @@ package edu.ucne.tasktally.di
 
 import android.content.Context
 import com.squareup.moshi.Moshi
-import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -29,10 +28,7 @@ object ApiModule {
 
     @Provides
     @Singleton
-    fun providesMoshi(): Moshi =
-        Moshi.Builder()
-            .add(KotlinJsonAdapterFactory())
-            .build()
+    fun providesMoshi(): Moshi = Moshi.Builder().build()
 
     /**
      * Interceptor de logging compartido: cuerpos completos solo en debug y

@@ -1,5 +1,8 @@
 package edu.ucne.tasktally.data.remote.DTOs.gema.recompensa
 
+import com.squareup.moshi.JsonClass
+
+@JsonClass(generateAdapter = true)
 data class RecompensasGemaResponse(
     val recompensaId: Int = 0,
     val titulo:String,
