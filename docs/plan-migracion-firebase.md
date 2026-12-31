@@ -16,7 +16,7 @@ Definiciones de producto:
 - El tutor crea las Gemas. Una Gema no se registra ni tiene contraseña: entra
   escaneando un QR que muestra la app del tutor.
 - El tutor crea las tareas desde su app. Se repiten a diario por defecto, pueden
-  tener otra periodicidad y cualquier Gema puede hacerlas.
+  tener otra periodicidad y no se asignan a una Gema en particular.
 - Una Gema puede canjear una recompensa todas las veces que su saldo permita.
 - Cada Gema usa su propio teléfono y cada zona tiene un solo tutor.
 - No se dispone del código de la API. El comportamiento lo define este plan.
@@ -24,13 +24,13 @@ Definiciones de producto:
 No se necesita Firebase Storage (las imágenes son drawables de la app) ni Cloud
 Functions, así que el plan Spark gratuito es suficiente para este diseño.
 
-## 2. Puntos por confirmar
+## 2. Decisiones de producto confirmadas
 
-| # | Supuesto del plan | Alternativa |
-|---|-------------------|-------------|
-| P1 | Cada tarea se completa **una vez por periodo en toda la zona**: la primera Gema que la hace se lleva los puntos. | Cada Gema puede hacerla una vez por periodo (p. ej. cada una arregla su cama). Se podría elegir por tarea. |
-| P2 | Periodicidades: diaria (por defecto), días de la semana, semanal, mensual y una sola vez. | Otra lista. |
-| P3 | "Iniciar" reserva la tarea para esa Gema hasta que termine el periodo. | "Iniciar" es solo informativo, o se elimina. |
+- **Alcance por tarea**, elegido por el tutor:
+  - *Cada Gema* (por defecto): cada una puede completarla una vez por periodo.
+  - *Compartida*: se completa una vez por periodo entre todas; la primera se lleva los puntos.
+- **Periodicidades:** diaria (por defecto), días de la semana, semanal, mensual y una sola vez.
+- **Iniciar:** marca la tarea en curso. En una compartida, además la reserva para esa Gema hasta que termine el periodo.
 
 ## 3. Arquitectura objetivo
 
@@ -84,8 +84,8 @@ vinculos/{uid}                     (solo dispositivos de Gema) zonaId, gemaId, t
 invitaciones/{token}               zonaId, gemaId, expiraEn
 zonas/{zonaId}                     nombre, mentorUid
   gemas/{gemaId}                   nombre, dispositivoUid, puntosDisponibles, puntosGastados, activo, ultimaOperacion
-  tareas/{tareaId}                 titulo, descripcion, puntos, periodicidad, diasSemana, activa, imagen
-  ejecuciones/{tareaId_periodo}    tareaId, periodo, gemaId, estado, puntos
+  tareas/{tareaId}                 titulo, descripcion, puntos, alcance, periodicidad, diasSemana, activa, imagen
+  ejecuciones/{ejecucionId}        tareaId, periodo, gemaId, estado, puntos
   recompensas/{recompensaId}       titulo, descripcion, precio, disponible, imagen
   canjes/{canjeId}                 gemaId, recompensaId, precio, fecha
 ```
@@ -104,7 +104,14 @@ servidor ni que el tutor abra su app para generar las repeticiones.
 | Mensual | El día 1 del mes |
 | Una sola vez | 0 |
 
-El ID `tareaId_periodo` impide que la tarea se complete dos veces en el periodo.
+El ID de la ejecución impide que la tarea se complete dos veces en el periodo:
+
+| Alcance | `ejecucionId` |
+|---------|---------------|
+| Cada Gema (por defecto) | `tareaId_periodo_gemaId` |
+| Compartida | `tareaId_periodo` |
+
+Las reglas exigen el formato que corresponde al `alcance` de la tarea.
 Las reglas rechazan periodos futuros (con un día de margen por zona horaria) y los
 que terminaron hace más de 7 días. Por tanto, una tarea completada sin conexión
 debe sincronizarse dentro de esos 7 días, y una Gema que cambie el reloj solo
@@ -119,7 +126,7 @@ validan el resultado con `getAfter()`.
 
 | Operación | El batch escribe | La regla exige |
 |-----------|------------------|----------------|
-| Completar tarea | `ejecuciones/{id}` y `gemas/{gemaId}` | Tarea activa, periodo válido, no completada ni reservada por otra Gema; el saldo sube exactamente `tarea.puntos`. |
+| Completar tarea | `ejecuciones/{id}` y `gemas/{gemaId}` | Tarea activa, periodo válido, no completada (ni reservada por otra Gema si es compartida); el saldo sube exactamente `tarea.puntos`. |
 | Canjear | crear `canjes/{id}` y actualizar `gemas/{gemaId}` | Canje nuevo; recompensa disponible y mismo precio; el saldo baja ese precio y queda `>= 0`. |
 
 `ultimaOperacion` guarda el ID de la ejecución o del canje para que la regla sepa qué
@@ -145,7 +152,7 @@ con la tarea y que solo pase a `completada` si en el mismo batch sube el saldo d
 esa Gema. La regla de `canjes` exige lo mismo con la bajada del saldo, para que un
 solo descuento no sirva para crear varios canjes.
 
-Si dos Gemas completan la misma tarea sin conexión, gana la que sincronice
+Si dos Gemas completan la misma tarea compartida sin conexión, gana la que sincronice
 primero. A la otra se le rechaza la escritura, pierde los puntos que veía en local
 y la app le explica que alguien ya la había hecho.
 
@@ -166,7 +173,7 @@ reglas protegen los montos, no la veracidad.
 |----------|-----------|
 | Opción Gema en el registro | "Soy Gema: escanear QR" en el login |
 | `ZoneAccessScreen`, unirse y salir de zona | Gestión de Gemas del tutor: crear, ver, mostrar QR, desvincular, desactivar |
-| Código de acceso de la zona (ver y regenerar) | Selección de periodicidad al crear una tarea (diaria por defecto) |
+| Código de acceso de la zona (ver y regenerar) | Selección de periodicidad (diaria) y alcance (cada Gema) al crear una tarea |
 | | Aviso al cerrar sesión como Gema: se necesita otro QR |
 
 Registrar un tutor crea en un batch su usuario y su zona.
@@ -197,6 +204,7 @@ Las reglas deben rechazar, con una prueba por caso:
 - Que una Gema cree tareas, recompensas o Gemas.
 - Sumar puntos sin completar una tarea, o completarla dos veces en un periodo.
 - Completar un periodo futuro, vencido o una tarea inactiva.
+- Usar un ID de ejecución que no corresponda al alcance, o completar la reservada por otra Gema.
 - Canjear sin saldo, o crear dos canjes con un solo descuento.
 
 En la app: se eliminan `AuthInterceptorTest`, `TokenAuthenticatorTest`,
@@ -210,7 +218,7 @@ para probar la vinculación sin cámara.
 |--------|-----------|
 | Incompatibilidad de Kotlin con Firebase | Fase 0, antes de cualquier otro cambio |
 | Reglas permisivas permiten inventar puntos | Pruebas negativas de la fase 2 |
-| Dos Gemas completan la misma tarea sin conexión | Gana la primera en sincronizar; avisar a la otra |
+| Dos Gemas completan la misma tarea compartida sin conexión | Gana la primera en sincronizar; avisar a la otra |
 | Cálculo de periodos con errores de zona horaria | Lógica pura en `domain/` con pruebas en límites de día, semana y mes |
 | Escritura offline rechazada sin que el usuario lo note | Manejo de fallos y prueba en modo avión |
 | Alguien fotografía el QR | Un solo uso, 10 minutos, el tutor ve si quedó vinculado |
