@@ -2,19 +2,19 @@ package edu.ucne.tasktally.data.repositories
 
 import edu.ucne.tasktally.data.local.DAOs.ZonaDao
 import edu.ucne.tasktally.data.local.DAOs.mentor.MentorDao
+import edu.ucne.tasktally.data.mappers.toDomain
+import edu.ucne.tasktally.data.mappers.toEntity
 import edu.ucne.tasktally.data.mappers.toRecompensaMentorDomain
 import edu.ucne.tasktally.data.mappers.toRecompensaMentorEntity
 import edu.ucne.tasktally.data.mappers.toTareaMentorDomain
 import edu.ucne.tasktally.data.mappers.toTareaMentorEntity
-import edu.ucne.tasktally.data.mappers.toDomain
-import edu.ucne.tasktally.data.mappers.toEntity
 import edu.ucne.tasktally.data.mappers.toZonaDomain
-import edu.ucne.tasktally.data.remote.DTOs.mentor.tareas.BulkTareasRequest
-import edu.ucne.tasktally.data.remote.DTOs.mentor.tareas.TareaOperationDto
+import edu.ucne.tasktally.data.remote.ApiException
 import edu.ucne.tasktally.data.remote.DTOs.mentor.recompensa.BulkRecompensasRequest
 import edu.ucne.tasktally.data.remote.DTOs.mentor.recompensa.RecompensaOperationDto
-import edu.ucne.tasktally.data.remote.DTOs.mentor.zone.UpdateZoneRequest
-import edu.ucne.tasktally.data.remote.TaskTallyApi
+import edu.ucne.tasktally.data.remote.DTOs.mentor.tareas.BulkTareasRequest
+import edu.ucne.tasktally.data.remote.DTOs.mentor.tareas.TareaOperationDto
+import edu.ucne.tasktally.data.remote.RemoteDataSource
 import edu.ucne.tasktally.data.util.RepositoryConstants
 import edu.ucne.tasktally.domain.common.Resource
 import edu.ucne.tasktally.domain.models.RecompensaMentor
@@ -30,7 +30,7 @@ import javax.inject.Inject
 class MentorRepositoryImpl @Inject constructor(
     private val mentorDao: MentorDao,
     private val zonaDao: ZonaDao,
-    private val api: TaskTallyApi
+    private val remoteDataSource: RemoteDataSource
 ) : MentorRepository {
 
     //region Tareas
@@ -105,26 +105,16 @@ class MentorRepositoryImpl @Inject constructor(
     }
     //endregion
 
-    //region zona
+    //region Zona
     override suspend fun getZoneInfo(mentorId: Int, zoneId: Int): Zona {
-        return try {
-            val response = api.obtenerMentorInfoZona(mentorId, zoneId)
-            if (response.isSuccessful) {
-                response.body()?.let { zoneInfo ->
-                    val zona = zoneInfo.toZonaDomain().copy(zonaId = zoneId)
-
-                    zonaDao.upsert(zona.toEntity())
-
-                    zona
-                } ?: run {
-                    getLocalZoneInfo(zoneId)
-                }
-            } else {
-                getLocalZoneInfo(zoneId)
-            }
-        } catch (e: Exception) {
-            getLocalZoneInfo(zoneId)
-        }
+        return remoteDataSource.obtenerMentorInfoZona(mentorId, zoneId).fold(
+            onSuccess = { zoneInfo ->
+                val zona = zoneInfo.toZonaDomain().copy(zonaId = zoneId)
+                zonaDao.upsert(zona.toEntity())
+                zona
+            },
+            onFailure = { getLocalZoneInfo(zoneId) }
+        )
     }
 
     private suspend fun getLocalZoneInfo(zoneId: Int): Zona {
@@ -138,38 +128,20 @@ class MentorRepositoryImpl @Inject constructor(
     }
 
     override suspend fun updateZoneCode(mentorId: Int): Resource<String> {
-        return try {
-            val response = api.updateZoneCode(mentorId)
-            if (response.isSuccessful) {
-                response.body()?.let {
-                    Resource.Success(it.zoneCode)
-                } ?: Resource.Error(RepositoryConstants.ERROR_NULL_RESPONSE_BODY)
-            } else {
-                Resource.Error("${RepositoryConstants.ERROR_UPDATE_ZONE_CODE}${response.errorBody()?.string()}")
-            }
-        } catch (e: Exception) {
-            Resource.Error("${RepositoryConstants.ERROR_EXCEPTION_OCCURRED}${e.message}")
-        }
+        return remoteDataSource.updateZoneCode(mentorId).fold(
+            onSuccess = { Resource.Success(it.zoneCode) },
+            onFailure = { error -> mapMentorError(error, RepositoryConstants.ERROR_UPDATE_ZONE_CODE) }
+        )
     }
 
     override suspend fun updateZoneName(
         mentorId: Int,
         zoneName: String
     ): Resource<String> {
-        return try {
-            val request = UpdateZoneRequest(zoneName)
-            val response = api.updateZoneName(mentorId, request)
-
-            if (response.isSuccessful) {
-                response.body()?.let {
-                    Resource.Success(it.zoneName)
-                } ?: Resource.Error(RepositoryConstants.ERROR_NULL_RESPONSE_BODY)
-            } else {
-                Resource.Error("${RepositoryConstants.ERROR_UPDATE_ZONE_NAME}${response.errorBody()?.string()}")
-            }
-        } catch (e: Exception) {
-            Resource.Error("${RepositoryConstants.ERROR_EXCEPTION_OCCURRED}${e.message}")
-        }
+        return remoteDataSource.updateZoneName(mentorId, zoneName).fold(
+            onSuccess = { Resource.Success(it.zoneName) },
+            onFailure = { error -> mapMentorError(error, RepositoryConstants.ERROR_UPDATE_ZONE_NAME) }
+        )
     }
     //endregion
 
@@ -177,61 +149,52 @@ class MentorRepositoryImpl @Inject constructor(
         if (mentorId == 0) {
             return Resource.Error(RepositoryConstants.ERROR_NO_MENTOR_ID)
         }
-        return try {
-            val response = api.getTareasRecompensasMentor(mentorId)
-            if (response.isSuccessful) {
+        return remoteDataSource.getTareasRecompensasMentor(mentorId).fold(
+            onSuccess = { mentorData ->
+                try {
+                    mentorDao.eliminarTodasLasTareas()
+                    mentorDao.eliminarTodasLasRecompensas()
 
-                mentorDao.eliminarTodasLasTareas()
-                mentorDao.eliminarTodasLasRecompensas()
-
-                response.body()?.let { mentorData ->
                     mentorData.tareas.forEach { tareaDto ->
-                            val tarea = TareaMentor(
-                                tareaId = UUID.randomUUID().toString(),
-                                remoteId = tareaDto.tareasGroupId ?: 0,
-
-                                titulo = tareaDto.titulo ?: "",
-                                descripcion = tareaDto.descripcion ?: "",
-                                puntos = tareaDto.puntos ?: 0,
-                                dias = tareaDto.dias ?: "",
-                                repetir = tareaDto.repetir ?: 0,
-                                nombreImgVector = tareaDto.nombreImgVector ?: "",
-
-                                isPendingCreate = false,
-                                isPendingUpdate = false,
-                                isPendingDelete = false
-                            )
-                            mentorDao.upsertTarea(tarea.toTareaMentorEntity())
+                        val tarea = TareaMentor(
+                            tareaId = UUID.randomUUID().toString(),
+                            remoteId = tareaDto.tareasGroupId ?: 0,
+                            titulo = tareaDto.titulo ?: "",
+                            descripcion = tareaDto.descripcion ?: "",
+                            puntos = tareaDto.puntos ?: 0,
+                            dias = tareaDto.dias ?: "",
+                            repetir = tareaDto.repetir ?: 0,
+                            nombreImgVector = tareaDto.nombreImgVector ?: "",
+                            isPendingCreate = false,
+                            isPendingUpdate = false,
+                            isPendingDelete = false
+                        )
+                        mentorDao.upsertTarea(tarea.toTareaMentorEntity())
                     }
                     mentorData.recompensas.forEach { recompensaDto ->
-                            val recompensa = RecompensaMentor(
-                                recompensaId = UUID.randomUUID().toString(),
-                                remoteId = recompensaDto.recompensaId ?: 0,
-
-                                titulo = recompensaDto.titulo ?: "",
-                                descripcion = recompensaDto.descripcion ?: "",
-                                precio = recompensaDto.precio ?: 0,
-                                isDisponible = recompensaDto.isDisponible ?: true,
-                                nombreImgVector = recompensaDto.nombreImgVector ?: "",
-
-                                isPendingCreate = false,
-                                isPendingUpdate = false,
-                                isPendingDelete = false
-                            )
+                        val recompensa = RecompensaMentor(
+                            recompensaId = UUID.randomUUID().toString(),
+                            remoteId = recompensaDto.recompensaId ?: 0,
+                            titulo = recompensaDto.titulo ?: "",
+                            descripcion = recompensaDto.descripcion ?: "",
+                            precio = recompensaDto.precio ?: 0,
+                            isDisponible = recompensaDto.isDisponible ?: true,
+                            nombreImgVector = recompensaDto.nombreImgVector ?: "",
+                            isPendingCreate = false,
+                            isPendingUpdate = false,
+                            isPendingDelete = false
+                        )
                         mentorDao.upsertRecompensa(recompensa.toRecompensaMentorEntity())
                     }
                     Resource.Success(Unit)
-                } ?: Resource.Error(RepositoryConstants.ERROR_NULL_RESPONSE_BODY)
-            } else {
-                Resource.Error(
-                    "${RepositoryConstants.ERROR_FETCH_TAREAS_RECOMPENSAS}${
-                        response.errorBody()?.string()
-                    }"
-                )
+                } catch (e: Exception) {
+                    Resource.Error("${RepositoryConstants.ERROR_EXCEPTION_OCCURRED}${e.message}")
+                }
+            },
+            onFailure = { error ->
+                mapMentorError(error, RepositoryConstants.ERROR_FETCH_TAREAS_RECOMPENSAS)
             }
-        } catch (e: Exception) {
-            Resource.Error("${RepositoryConstants.ERROR_EXCEPTION_OCCURRED}${e.message}")
-        }
+        )
     }
 
     override suspend fun postPendingTareas(zoneId: Int, mentorId: Int): Resource<SyncSummary> {
@@ -305,10 +268,8 @@ class MentorRepositoryImpl @Inject constructor(
                 tareas = allOperations
             )
 
-            val response = api.bulkTareas(bulkRequest)
-
-            if (response.isSuccessful) {
-                response.body()?.let { bulkResponse ->
+            remoteDataSource.bulkTareas(bulkRequest).fold(
+                onSuccess = { bulkResponse ->
                     bulkResponse.results.forEach { result ->
                         when (result.accion) {
                             "create" -> {
@@ -353,10 +314,11 @@ class MentorRepositoryImpl @Inject constructor(
                             failed = bulkResponse.failed
                         )
                     )
-                } ?: Resource.Error(RepositoryConstants.ERROR_NULL_RESPONSE_BODY)
-            } else {
-                Resource.Error("${RepositoryConstants.ERROR_API_CALL_FAILED}${response.errorBody()?.string()}")
-            }
+                },
+                onFailure = { error ->
+                    mapMentorError(error, RepositoryConstants.ERROR_API_CALL_FAILED)
+                }
+            )
         } catch (e: Exception) {
             Resource.Error("${RepositoryConstants.ERROR_EXCEPTION_OCCURRED}${e.message}")
         }
@@ -430,10 +392,8 @@ class MentorRepositoryImpl @Inject constructor(
                 recompensas = allOperations
             )
 
-            val response = api.bulkRecompensas(bulkRequest)
-
-            if (response.isSuccessful) {
-                response.body()?.let { bulkResponse ->
+            remoteDataSource.bulkRecompensas(bulkRequest).fold(
+                onSuccess = { bulkResponse ->
                     bulkResponse.results.forEach { result ->
                         when (result.accion) {
                             "create" -> {
@@ -478,12 +438,19 @@ class MentorRepositoryImpl @Inject constructor(
                             failed = bulkResponse.failed
                         )
                     )
-                } ?: Resource.Error(RepositoryConstants.ERROR_NULL_RESPONSE_BODY)
-            } else {
-                Resource.Error("${RepositoryConstants.ERROR_API_CALL_FAILED}${response.errorBody()?.string()}")
-            }
+                },
+                onFailure = { error ->
+                    mapMentorError(error, RepositoryConstants.ERROR_API_CALL_FAILED)
+                }
+            )
         } catch (e: Exception) {
             Resource.Error("${RepositoryConstants.ERROR_EXCEPTION_OCCURRED}${e.message}")
         }
+    }
+
+    private fun <T> mapMentorError(error: Throwable, httpPrefix: String): Resource<T> = when (error) {
+        is ApiException.EmptyBody -> Resource.Error(RepositoryConstants.ERROR_NULL_RESPONSE_BODY)
+        is ApiException.HttpError -> Resource.Error("$httpPrefix${error.errorBody ?: error.httpMessage}")
+        else -> Resource.Error("${RepositoryConstants.ERROR_EXCEPTION_OCCURRED}${error.message}")
     }
 }

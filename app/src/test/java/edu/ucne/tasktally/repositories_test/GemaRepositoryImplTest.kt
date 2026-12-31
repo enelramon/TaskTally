@@ -14,6 +14,7 @@ import edu.ucne.tasktally.data.remote.DTOs.gema.tarea.TareaUpdateResult
 import edu.ucne.tasktally.data.remote.DTOs.gema.tarea.TareasGemaResponse
 import edu.ucne.tasktally.data.remote.DTOs.gema.zone.ZoneInfoGemaResponse
 import edu.ucne.tasktally.domain.common.Resource
+import edu.ucne.tasktally.data.remote.RemoteDataSource
 import edu.ucne.tasktally.data.remote.TaskTallyApi
 import edu.ucne.tasktally.data.repositories.GemaRepositoryImpl
 import io.mockk.coEvery
@@ -50,7 +51,7 @@ class GemaRepositoryImplTest {
         zonaDao = mockk(relaxed = true)
         api = mockk(relaxed = true)
         authPreferencesManager = mockk(relaxed = true)
-        repository = GemaRepositoryImpl(gemaDao, zonaDao, api, authPreferencesManager)
+        repository = GemaRepositoryImpl(gemaDao, zonaDao, RemoteDataSource(api), authPreferencesManager)
     }
 
     // region GetTareasRemote Tests

@@ -1,84 +1,115 @@
 package edu.ucne.tasktally.data.remote
 
-import timber.log.Timber
+import edu.ucne.tasktally.data.remote.DTOs.gema.recompensa.CanjearRecompensaRequest
+import edu.ucne.tasktally.data.remote.DTOs.gema.recompensa.CanjearRecompensaResponse
+import edu.ucne.tasktally.data.remote.DTOs.gema.recompensa.RecompensasGemaResponse
+import edu.ucne.tasktally.data.remote.DTOs.gema.tarea.BulkUpdateTareasResponse
+import edu.ucne.tasktally.data.remote.DTOs.gema.tarea.TareasGemaResponse
+import edu.ucne.tasktally.data.remote.DTOs.gema.tarea.UpdateTareaEstadoRequest
 import edu.ucne.tasktally.data.remote.DTOs.gema.zone.JoinZoneRequest
 import edu.ucne.tasktally.data.remote.DTOs.gema.zone.JoinZoneResponse
 import edu.ucne.tasktally.data.remote.DTOs.gema.zone.LeaveZoneRequest
+import edu.ucne.tasktally.data.remote.DTOs.gema.zone.ZoneInfoGemaResponse
+import edu.ucne.tasktally.data.remote.DTOs.mentor.MentorTareasRecompensasResponse
+import edu.ucne.tasktally.data.remote.DTOs.mentor.recompensa.BulkRecompensasRequest
+import edu.ucne.tasktally.data.remote.DTOs.mentor.recompensa.BulkRecompensasResponse
+import edu.ucne.tasktally.data.remote.DTOs.mentor.tareas.BulkTareasRequest
+import edu.ucne.tasktally.data.remote.DTOs.mentor.tareas.BulkTareasResponse
 import edu.ucne.tasktally.data.remote.DTOs.mentor.zone.UpdateZoneCodeResponse
+import edu.ucne.tasktally.data.remote.DTOs.mentor.zone.UpdateZoneRequest
+import edu.ucne.tasktally.data.remote.DTOs.mentor.zone.UpdateZoneResponse
+import edu.ucne.tasktally.data.remote.DTOs.mentor.zone.ZoneInfoMentorResponse
+import timber.log.Timber
 import javax.inject.Inject
 
 class RemoteDataSource @Inject constructor(
     private val api: TaskTallyApi
 ) {
-    suspend fun joinZone(gemaId: Int, zoneCode: String): JoinZoneResponse {
-        try {
-            val request = JoinZoneRequest(
-                gemaId = gemaId,
-                zoneCode = zoneCode
-            )
-            val response = api.joinZone(request)
-
-            if (!response.isSuccessful) {
-                Timber.e("Error ingresando a zona: %d - %s", response.code(), response.message())
-                throw Exception("Error al ingresar a Zona: ${response.message()}")
-            }
-
-            val joinZoneResponse = response.body()
-            if (joinZoneResponse == null) {
-                Timber.e("Join zone response body is null")
-                throw Exception("Join zone response body is null")
-            }
-
-            if (joinZoneResponse.zoneId == null || joinZoneResponse.zoneName == null) {
-                Timber.e("Join zone response missing required fields")
-                throw Exception("Join zone response missing required fields")
-            }
-
-            Timber.d("Se ingresó correctamente a la zona (ID: %d)", joinZoneResponse.zoneId)
-            return joinZoneResponse
-        } catch (e: Exception) {
-            Timber.e(e, "Excepción intentando ingresar a zona")
-            throw e
-        }
+    //region Gema
+    suspend fun joinZone(gemaId: Int, zoneCode: String): Result<JoinZoneResponse> {
+        return safeApiCall("joinZone") {
+            api.joinZone(JoinZoneRequest(gemaId = gemaId, zoneCode = zoneCode))
+        }.fold(
+            onSuccess = { body ->
+                if (body.zoneId == null || body.zoneName == null) {
+                    Timber.e("joinZone: respuesta sin campos requeridos")
+                    Result.failure(IllegalStateException("Join zone response missing required fields"))
+                } else {
+                    Timber.d("Gema ingresó correctamente a zona (ID: %d)", body.zoneId)
+                    Result.success(body)
+                }
+            },
+            onFailure = { Result.failure(it) }
+        )
     }
 
-    suspend fun leaveZone(gemaId: Int) {
-        try {
-            val request = LeaveZoneRequest(gemaId = gemaId)
-            val response = api.leaveZone(request)
-
-            if (!response.isSuccessful) {
-                Timber.e("Error saliendo de zona: %d - %s", response.code(), response.message())
-                throw Exception("Error al salir de Zona: ${response.message()}")
-            }
-
-            Timber.d("Se salió correctamente de la zona para gema ID: %d", gemaId)
-        } catch (e: Exception) {
-            Timber.e(e, "Excepción intentando salir de zona")
-            throw e
+    suspend fun leaveZone(gemaId: Int): Result<Unit> =
+        safeUnitApiCall("leaveZone") {
+            api.leaveZone(LeaveZoneRequest(gemaId = gemaId))
         }
-    }
 
-    suspend fun updateZoneCode(mentorId: Int): UpdateZoneCodeResponse {
-        try {
-            val response = api.updateZoneCode(mentorId)
-
-            if (!response.isSuccessful) {
-                Timber.e("Error actualizando código de zona: %d - %s", response.code(), response.message())
-                throw Exception("Error al actualizar codigo de zona: ${response.message()}")
-            }
-
-            val updateZoneCodeResponse = response.body()
-            if (updateZoneCodeResponse == null) {
-                Timber.e("Update zone code response body is null")
-                throw Exception("Update zone code response body is null")
-            }
-
-            Timber.d("Código de zona actualizado correctamente para mentor ID: %d", mentorId)
-            return updateZoneCodeResponse
-        } catch (e: Exception) {
-            Timber.e(e, "Excepción intentando actualizar código de zona")
-            throw e
+    suspend fun getTareasGema(gemaId: Int): Result<List<TareasGemaResponse>> =
+        safeApiCall("getTareasGema") {
+            api.getTareasGema(gemaId)
         }
-    }
+
+    suspend fun getRecompensasGema(gemaId: Int): Result<List<RecompensasGemaResponse>> =
+        safeApiCall("getRecompensasGema") {
+            api.getRecompensasGema(gemaId)
+        }
+
+    suspend fun bulkUpdateEstadoTareas(
+        gemaId: Int,
+        requests: List<UpdateTareaEstadoRequest>
+    ): Result<BulkUpdateTareasResponse> =
+        safeApiCall("bulkUpdateEstadoTareas") {
+            api.bulkUpdateEstadoTareas(gemaId, requests)
+        }
+
+    suspend fun canjearRecompensa(
+        request: CanjearRecompensaRequest
+    ): Result<CanjearRecompensaResponse> =
+        safeApiCall("canjearRecompensa") {
+            api.canjearRecompensa(request)
+        }
+
+    suspend fun obtenerGemaInfoZona(gemaId: Int, zoneId: Int): Result<ZoneInfoGemaResponse> =
+        safeApiCall("obtenerGemaInfoZona") {
+            api.obtenerGemaInfoZona(gemaId, zoneId)
+        }
+    //endregion
+
+    //region Mentor
+    suspend fun getTareasRecompensasMentor(
+        mentorId: Int
+    ): Result<MentorTareasRecompensasResponse> =
+        safeApiCall("getTareasRecompensasMentor") {
+            api.getTareasRecompensasMentor(mentorId)
+        }
+
+    suspend fun bulkTareas(request: BulkTareasRequest): Result<BulkTareasResponse> =
+        safeApiCall("bulkTareas") {
+            api.bulkTareas(request)
+        }
+
+    suspend fun bulkRecompensas(request: BulkRecompensasRequest): Result<BulkRecompensasResponse> =
+        safeApiCall("bulkRecompensas") {
+            api.bulkRecompensas(request)
+        }
+
+    suspend fun updateZoneCode(mentorId: Int): Result<UpdateZoneCodeResponse> =
+        safeApiCall("updateZoneCode") {
+            api.updateZoneCode(mentorId)
+        }
+
+    suspend fun updateZoneName(mentorId: Int, zoneName: String): Result<UpdateZoneResponse> =
+        safeApiCall("updateZoneName") {
+            api.updateZoneName(mentorId, UpdateZoneRequest(zoneName))
+        }
+
+    suspend fun obtenerMentorInfoZona(mentorId: Int, zoneId: Int): Result<ZoneInfoMentorResponse> =
+        safeApiCall("obtenerMentorInfoZona") {
+            api.obtenerMentorInfoZona(mentorId, zoneId)
+        }
+    //endregion
 }

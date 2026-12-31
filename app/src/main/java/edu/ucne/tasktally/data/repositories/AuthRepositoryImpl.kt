@@ -1,7 +1,8 @@
 package edu.ucne.tasktally.data.repositories
 
 import edu.ucne.tasktally.data.local.preferences.AuthPreferencesManager
-import edu.ucne.tasktally.data.remote.AuthApi
+import edu.ucne.tasktally.data.remote.ApiException
+import edu.ucne.tasktally.data.remote.AuthRemoteDataSource
 import edu.ucne.tasktally.data.remote.DTOs.auth.AssignRoleRequest
 import edu.ucne.tasktally.data.remote.DTOs.auth.LoginRequest
 import edu.ucne.tasktally.data.remote.DTOs.auth.LogoutRequest
@@ -22,47 +23,46 @@ import javax.inject.Singleton
 
 @Singleton
 class AuthRepositoryImpl @Inject constructor(
-    private val authApi: AuthApi,
+    private val remoteDataSource: AuthRemoteDataSource,
     private val authPreferencesManager: AuthPreferencesManager
 ) : AuthRepository {
 
     override suspend fun login(username: String, password: String): Resource<LoginResult> {
-        return try {
-            val response = authApi.login(LoginRequest(username, password))
-            val loginResponse = response.body()
-            if (response.isSuccessful && loginResponse != null) {
+        return remoteDataSource.login(LoginRequest(username, password)).fold(
+            onSuccess = { loginResponse ->
                 if (loginResponse.success && loginResponse.token != null && loginResponse.user != null) {
-                    authPreferencesManager.saveAuthData(
-                        accessToken = loginResponse.token,
-                        refreshToken = loginResponse.refreshToken ?: "",
-                        userId = loginResponse.user.userId,
-                        username = loginResponse.user.userName,
-                        email = loginResponse.user.email,
-                        expiresAt = loginResponse.expiresAt,
-                        role = loginResponse.user.role,
-                        mentorId = loginResponse.user.mentorId,
-                        gemaId = loginResponse.user.gemaId,
-                        zoneId = loginResponse.user.zoneId,
-                        puntosDisponibles = loginResponse.user.puntosDisponibles,
-                        puntosGastados = loginResponse.user.puntosGastados
-                    )
-                    Resource.Success(
-                        LoginResult(
-                            message = loginResponse.message,
+                    try {
+                        authPreferencesManager.saveAuthData(
+                            accessToken = loginResponse.token,
+                            refreshToken = loginResponse.refreshToken ?: "",
                             userId = loginResponse.user.userId,
                             username = loginResponse.user.userName,
-                            role = loginResponse.user.role
+                            email = loginResponse.user.email,
+                            expiresAt = loginResponse.expiresAt,
+                            role = loginResponse.user.role,
+                            mentorId = loginResponse.user.mentorId,
+                            gemaId = loginResponse.user.gemaId,
+                            zoneId = loginResponse.user.zoneId,
+                            puntosDisponibles = loginResponse.user.puntosDisponibles,
+                            puntosGastados = loginResponse.user.puntosGastados
                         )
-                    )
+                        Resource.Success(
+                            LoginResult(
+                                message = loginResponse.message,
+                                userId = loginResponse.user.userId,
+                                username = loginResponse.user.userName,
+                                role = loginResponse.user.role
+                            )
+                        )
+                    } catch (e: Exception) {
+                        Resource.Error("Unexpected error: ${e.message}")
+                    }
                 } else {
                     Resource.Error(loginResponse.message ?: "Login failed")
                 }
-            } else {
-                Resource.Error("Network error: ${response.message()}")
-            }
-        } catch (e: Exception) {
-            Resource.Error("Unexpected error: ${e.message}")
-        }
+            },
+            onFailure = { error -> mapAuthError(error) }
+        )
     }
 
     override suspend fun register(
@@ -71,10 +71,8 @@ class AuthRepositoryImpl @Inject constructor(
         email: String?,
         role: String
     ): Resource<RegisterResult> {
-        return try {
-            val response = authApi.register(RegisterRequest(username, password, email, role))
-            val registerResponse = response.body()
-            if (response.isSuccessful && registerResponse != null) {
+        return remoteDataSource.register(RegisterRequest(username, password, email, role)).fold(
+            onSuccess = { registerResponse ->
                 if (registerResponse.success) {
                     Resource.Success(
                         RegisterResult(
@@ -89,49 +87,48 @@ class AuthRepositoryImpl @Inject constructor(
                 } else {
                     Resource.Error(registerResponse.message ?: "Registration failed")
                 }
-            } else {
-                Resource.Error("Network error: ${response.message()}")
-            }
-        } catch (e: Exception) {
-            Resource.Error("Unexpected error: ${e.message}")
-        }
+            },
+            onFailure = { error -> mapAuthError(error) }
+        )
     }
 
     suspend fun refreshToken(): Resource<RefreshTokenResponse> {
-        return try {
-            val refreshToken = authPreferencesManager.refreshToken.first()
-            if (refreshToken.isNullOrEmpty()) {
-                return Resource.Error("No refresh token available")
-            }
+        val refreshToken = try {
+            authPreferencesManager.refreshToken.first()
+        } catch (e: Exception) {
+            return Resource.Error("Unexpected error: ${e.message}")
+        }
+        if (refreshToken.isNullOrEmpty()) {
+            return Resource.Error("No refresh token available")
+        }
 
-            val response = authApi.refreshToken(RefreshTokenRequest(refreshToken))
-            val refreshResponse = response.body()
-            if (response.isSuccessful && refreshResponse != null) {
+        return remoteDataSource.refreshToken(RefreshTokenRequest(refreshToken)).fold(
+            onSuccess = { refreshResponse ->
                 if (refreshResponse.success && refreshResponse.token != null) {
-                    authPreferencesManager.updateTokens(
-                        accessToken = refreshResponse.token,
-                        refreshToken = refreshResponse.refreshToken ?: refreshToken,
-                        expiresAt = refreshResponse.expiresAt
-                    )
-                    Resource.Success(refreshResponse)
+                    try {
+                        authPreferencesManager.updateTokens(
+                            accessToken = refreshResponse.token,
+                            refreshToken = refreshResponse.refreshToken ?: refreshToken,
+                            expiresAt = refreshResponse.expiresAt
+                        )
+                        Resource.Success(refreshResponse)
+                    } catch (e: Exception) {
+                        Resource.Error("Unexpected error: ${e.message}")
+                    }
                 } else {
                     Resource.Error("Token refresh failed")
                 }
-            } else {
-                Resource.Error("Network error: ${response.message()}")
-            }
-        } catch (e: Exception) {
-            Resource.Error("Unexpected error: ${e.message}")
-        }
+            },
+            onFailure = { error -> mapAuthError(error) }
+        )
     }
 
     override suspend fun logout(): Resource<Unit> {
         return try {
             val refreshToken = authPreferencesManager.refreshToken.first()
             if (!refreshToken.isNullOrEmpty()) {
-                authApi.logout(LogoutRequest(refreshToken))
+                remoteDataSource.logout(LogoutRequest(refreshToken))
             }
-
             authPreferencesManager.clearAuthData()
             Resource.Success(Unit)
         } catch (e: Exception) {
@@ -182,29 +179,33 @@ class AuthRepositoryImpl @Inject constructor(
     }
 
     suspend fun getCurrentUserFromApi(): Resource<UserInfo> {
-        return try {
-            val response = authApi.getCurrentUser()
-            val userInfo = response.body()
-            if (response.isSuccessful && userInfo != null) {
-                Resource.Success(userInfo)
-            } else {
-                Resource.Error("Failed to get user info: ${response.message()}")
+        return remoteDataSource.getCurrentUser().fold(
+            onSuccess = { Resource.Success(it) },
+            onFailure = { error ->
+                when (error) {
+                    is ApiException.HttpError -> Resource.Error("Failed to get user info: ${error.httpMessage}")
+                    is ApiException.EmptyBody -> Resource.Error("Failed to get user info: ${error.message}")
+                    else -> Resource.Error("Unexpected error: ${error.message}")
+                }
             }
-        } catch (e: Exception) {
-            Resource.Error("Unexpected error: ${e.message}")
-        }
+        )
     }
 
     suspend fun assignRole(userId: Int, role: String): Resource<Unit> {
-        return try {
-            val response = authApi.assignRole(AssignRoleRequest(userId, role))
-            if (response.isSuccessful) {
-                Resource.Success(Unit)
-            } else {
-                Resource.Error("Failed to assign role: ${response.message()}")
+        return remoteDataSource.assignRole(AssignRoleRequest(userId, role)).fold(
+            onSuccess = { Resource.Success(Unit) },
+            onFailure = { error ->
+                when (error) {
+                    is ApiException.HttpError -> Resource.Error("Failed to assign role: ${error.httpMessage}")
+                    else -> Resource.Error("Unexpected error: ${error.message}")
+                }
             }
-        } catch (e: Exception) {
-            Resource.Error("Unexpected error: ${e.message}")
-        }
+        )
+    }
+
+    private fun <T> mapAuthError(error: Throwable): Resource<T> = when (error) {
+        is ApiException.HttpError -> Resource.Error("Network error: ${error.httpMessage}")
+        is ApiException.EmptyBody -> Resource.Error("Network error: ${error.message}")
+        else -> Resource.Error("Unexpected error: ${error.message}")
     }
 }

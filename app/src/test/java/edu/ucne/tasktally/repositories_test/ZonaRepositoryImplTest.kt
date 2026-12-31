@@ -41,8 +41,8 @@ class ZonaRepositoryImplTest {
     fun setup() {
         dao = mockk(relaxed = true)
         api = mockk(relaxed = true)
-        remoteDataSource = mockk(relaxed = true)
-        repository = ZonaRepositoryImpl(dao, api, remoteDataSource)
+        remoteDataSource = RemoteDataSource(api)
+        repository = ZonaRepositoryImpl(dao, remoteDataSource)
     }
 
     // region Basic CRUD Tests

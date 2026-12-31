@@ -4,20 +4,18 @@ import edu.ucne.tasktally.data.local.DAOs.ZonaDao
 import edu.ucne.tasktally.data.mappers.toDomain
 import edu.ucne.tasktally.data.mappers.toEntity
 import edu.ucne.tasktally.data.mappers.toZonaDomain
+import edu.ucne.tasktally.data.remote.ApiException
 import edu.ucne.tasktally.data.remote.RemoteDataSource
-import edu.ucne.tasktally.data.remote.TaskTallyApi
 import edu.ucne.tasktally.domain.common.Resource
 import edu.ucne.tasktally.domain.models.JoinZoneResult
 import edu.ucne.tasktally.domain.models.Zona
 import edu.ucne.tasktally.domain.repository.ZonaRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
-import timber.log.Timber
 import javax.inject.Inject
 
 class ZonaRepositoryImpl @Inject constructor(
     private val dao: ZonaDao,
-    private val api: TaskTallyApi,
     private val remoteDataSource: RemoteDataSource
 ) : ZonaRepository {
 
@@ -55,87 +53,78 @@ class ZonaRepositoryImpl @Inject constructor(
     }
 
     override suspend fun getZoneInfoMentor(mentorId: Int, zoneId: Int): Resource<Zona> {
-        return try {
-            val response = api.obtenerMentorInfoZona(mentorId, zoneId)
-            if (response.isSuccessful) {
-                response.body()?.let { zoneInfo ->
-                    Resource.Success(zoneInfo.toZonaDomain())
-                } ?: Resource.Error("Respuesta vacía del servidor")
-            } else {
-                Timber.e("Error getting mentor zone info: %d %s", response.code(), response.message())
-                Resource.Error("HTTP ${response.code()}: ${response.message()}")
-            }
-        } catch (e: Exception) {
-            Timber.e(e, "Exception getting mentor zone info")
-            Resource.Error("Error de red: ${e.localizedMessage ?: "Ocurrió un error desconocido"}")
-        }
+        return remoteDataSource.obtenerMentorInfoZona(mentorId, zoneId).fold(
+            onSuccess = { Resource.Success(it.toZonaDomain()) },
+            onFailure = { error -> mapZonaError(error) }
+        )
     }
 
     override suspend fun getZoneInfoGema(gemaId: Int, zoneId: Int): Resource<Zona> {
-        return try {
-            val response = api.obtenerGemaInfoZona(gemaId, zoneId)
-            if (response.isSuccessful) {
-                response.body()?.let { zoneInfo ->
-                    Resource.Success(zoneInfo.toZonaDomain())
-                } ?: Resource.Error("Respuesta vacía del servidor")
-            } else {
-                Timber.e("Error getting gema zone info: %d %s", response.code(), response.message())
-                Resource.Error("HTTP ${response.code()}: ${response.message()}")
-            }
-        } catch (e: Exception) {
-            Timber.e(e, "Exception getting gema zone info")
-            Resource.Error("Error de red: ${e.localizedMessage ?: "Ocurrió un error desconocido"}")
-        }
+        return remoteDataSource.obtenerGemaInfoZona(gemaId, zoneId).fold(
+            onSuccess = { Resource.Success(it.toZonaDomain()) },
+            onFailure = { error -> mapZonaError(error) }
+        )
     }
 
     override suspend fun joinZone(gemaId: Int, zoneCode: String): Resource<JoinZoneResult> {
-        return try {
-            val response = remoteDataSource.joinZone(gemaId, zoneCode)
-            val zoneId = response.zoneId
-            val zoneName = response.zoneName
-            if (zoneId != null && zoneName != null) {
-                Resource.Success(JoinZoneResult(zoneId = zoneId, zoneName = zoneName))
-            } else {
-                Resource.Error("Respuesta incompleta del servidor al unirse a la zona")
+        return remoteDataSource.joinZone(gemaId, zoneCode).fold(
+            onSuccess = { response ->
+                val zoneId = response.zoneId
+                val zoneName = response.zoneName
+                if (zoneId != null && zoneName != null) {
+                    Resource.Success(JoinZoneResult(zoneId = zoneId, zoneName = zoneName))
+                } else {
+                    Resource.Error("Respuesta incompleta del servidor al unirse a la zona")
+                }
+            },
+            onFailure = { e ->
+                val errorMessage = when {
+                    e is ApiException.HttpError && e.code == 404 -> "Zona no encontrada. Verifica el código"
+                    e is ApiException.HttpError && e.code == 409 -> "Ya perteneces a esta zona"
+                    e is ApiException.HttpError && e.code == 403 -> "No tienes permisos para unirte a esta zona"
+                    e is ApiException.HttpError && e.code == 400 -> "Código de zona inválido"
+                    e is ApiException.NetworkError -> "Error de conexión. Verifica tu internet"
+                    e.message?.contains("404") == true -> "Zona no encontrada. Verifica el código"
+                    e.message?.contains("409") == true -> "Ya perteneces a esta zona"
+                    e.message?.contains("403") == true -> "No tienes permisos para unirte a esta zona"
+                    e.message?.contains("400") == true -> "Código de zona inválido"
+                    else -> e.message ?: "Error desconocido al unirse a la zona"
+                }
+                Resource.Error(errorMessage)
             }
-        } catch (e: Exception) {
-            Timber.e(e, "Error al unirse a la zona")
-            val errorMessage = when {
-                e.message?.contains("404") == true -> "Zona no encontrada. Verifica el código"
-                e.message?.contains("409") == true -> "Ya perteneces a esta zona"
-                e.message?.contains("403") == true -> "No tienes permisos para unirte a esta zona"
-                e.message?.contains("400") == true -> "Código de zona inválido"
-                e.message?.contains("network", ignoreCase = true) == true -> "Error de conexión. Verifica tu internet"
-                else -> e.message ?: "Error desconocido al unirse a la zona"
-            }
-            Resource.Error(errorMessage)
-        }
+        )
     }
 
     override suspend fun leaveZone(gemaId: Int): Resource<Unit> {
-        return try {
-            remoteDataSource.leaveZone(gemaId)
-            Resource.Success(Unit)
-        } catch (e: Exception) {
-            Timber.e(e, "Error al salir de la zona")
-            val errorMessage = when {
-                e.message?.contains("404") == true -> "No se encontro la zona actual"
-                e.message?.contains("400") == true -> "No perteneces a ninguna zona"
-                e.message?.contains("network", ignoreCase = true) == true -> "Error de conexion. Verifica tu internet"
-                else -> e.message ?: "Error desconocido al salir de la zona"
+        return remoteDataSource.leaveZone(gemaId).fold(
+            onSuccess = { Resource.Success(Unit) },
+            onFailure = { e ->
+                val errorMessage = when {
+                    e is ApiException.HttpError && e.code == 404 -> "No se encontro la zona actual"
+                    e is ApiException.HttpError && e.code == 400 -> "No perteneces a ninguna zona"
+                    e is ApiException.NetworkError -> "Error de conexion. Verifica tu internet"
+                    else -> e.message ?: "Error desconocido al salir de la zona"
+                }
+                Resource.Error(errorMessage)
             }
-            Resource.Error(errorMessage)
-        }
+        )
     }
 
     override suspend fun updateZoneCodeRemote(zoneId: Int, mentorId: Int): Resource<String> {
-        return try {
-            val response = remoteDataSource.updateZoneCode(mentorId)
-            dao.updateJoinCode(zoneId, response.zoneCode)
-            Resource.Success(response.zoneCode)
-        } catch (e: Exception) {
-            Timber.e(e, "Error al actualizar código de zona")
-            Resource.Error(e.message ?: "Error al actualizar código de zona")
-        }
+        return remoteDataSource.updateZoneCode(mentorId).fold(
+            onSuccess = { response ->
+                dao.updateJoinCode(zoneId, response.zoneCode)
+                Resource.Success(response.zoneCode)
+            },
+            onFailure = { error ->
+                Resource.Error(error.message ?: "Error al actualizar código de zona")
+            }
+        )
+    }
+
+    private fun <T> mapZonaError(error: Throwable): Resource<T> = when (error) {
+        is ApiException.EmptyBody -> Resource.Error("Respuesta vacía del servidor")
+        is ApiException.HttpError -> Resource.Error("HTTP ${error.code}: ${error.httpMessage}")
+        else -> Resource.Error("Error de red: ${error.localizedMessage ?: "Ocurrió un error desconocido"}")
     }
 }

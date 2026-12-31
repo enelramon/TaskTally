@@ -17,6 +17,7 @@ import edu.ucne.tasktally.data.remote.DTOs.mentor.zone.UpdateZoneCodeResponse
 import edu.ucne.tasktally.data.remote.DTOs.mentor.zone.UpdateZoneResponse
 import edu.ucne.tasktally.data.remote.DTOs.mentor.zone.ZoneInfoMentorResponse
 import edu.ucne.tasktally.domain.common.Resource
+import edu.ucne.tasktally.data.remote.RemoteDataSource
 import edu.ucne.tasktally.data.remote.TaskTallyApi
 import edu.ucne.tasktally.data.repositories.MentorRepositoryImpl
 import edu.ucne.tasktally.domain.models.RecompensaMentor
@@ -53,7 +54,7 @@ class MentorRepositoryImplTest {
         mentorDao = mockk(relaxed = true)
         zonaDao = mockk(relaxed = true)
         api = mockk(relaxed = true)
-        repository = MentorRepositoryImpl(mentorDao, zonaDao, api)
+        repository = MentorRepositoryImpl(mentorDao, zonaDao, RemoteDataSource(api))
     }
 
     // region Tareas CRUD Tests

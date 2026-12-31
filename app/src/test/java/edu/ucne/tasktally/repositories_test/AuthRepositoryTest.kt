@@ -3,6 +3,7 @@ package edu.ucne.tasktally.repositories_test
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule
 import edu.ucne.tasktally.data.local.preferences.AuthPreferencesManager
 import edu.ucne.tasktally.data.remote.AuthApi
+import edu.ucne.tasktally.data.remote.AuthRemoteDataSource
 import edu.ucne.tasktally.data.remote.DTOs.auth.AssignRoleRequest
 import edu.ucne.tasktally.data.remote.DTOs.auth.LoginResponse
 import edu.ucne.tasktally.data.remote.DTOs.auth.RefreshTokenResponse
@@ -42,7 +43,7 @@ class AuthRepositoryTest {
     fun setup() {
         authApi = mockk(relaxed = true)
         authPreferencesManager = mockk(relaxed = true)
-        repository = AuthRepositoryImpl(authApi, authPreferencesManager)
+        repository = AuthRepositoryImpl(AuthRemoteDataSource(authApi), authPreferencesManager)
     }
 
     // region Login Tests
