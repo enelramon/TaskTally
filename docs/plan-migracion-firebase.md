@@ -15,20 +15,22 @@ Definiciones de producto:
 - No hay usuarios ni datos que conservar.
 - El tutor crea las Gemas. Una Gema no se registra ni tiene contraseña: entra
   escaneando un QR que muestra la app del tutor.
-- El tutor crea las tareas desde su app.
+- El tutor crea las tareas desde su app. Se repiten a diario por defecto, pueden
+  tener otra periodicidad y cualquier Gema puede hacerlas.
+- Una Gema puede canjear una recompensa todas las veces que su saldo permita.
+- Cada Gema usa su propio teléfono y cada zona tiene un solo tutor.
 - No se dispone del código de la API. El comportamiento lo define este plan.
 
 No se necesita Firebase Storage (las imágenes son drawables de la app) ni Cloud
 Functions, así que el plan Spark gratuito es suficiente para este diseño.
 
-## 2. Supuestos por confirmar
+## 2. Puntos por confirmar
 
-| # | Supuesto |
-|---|----------|
-| S1 | Cada Gema usa su propio dispositivo (o comparte uno y se vuelve a vincular). |
-| S2 | Las tareas son de una sola vez, con una fecha, asignadas a una o varias Gemas. No hay repetición automática; hoy la pantalla tampoco permite elegirla. |
-| S3 | Cada Gema puede canjear una misma recompensa una sola vez, como hoy. |
-| S4 | Una zona tiene un solo tutor. |
+| # | Supuesto del plan | Alternativa |
+|---|-------------------|-------------|
+| P1 | Cada tarea se completa **una vez por periodo en toda la zona**: la primera Gema que la hace se lleva los puntos. | Cada Gema puede hacerla una vez por periodo (p. ej. cada una arregla su cama). Se podría elegir por tarea. |
+| P2 | Periodicidades: diaria (por defecto), días de la semana, semanal, mensual y una sola vez. | Otra lista. |
+| P3 | "Iniciar" reserva la tarea para esa Gema hasta que termine el periodo. | "Iniciar" es solo informativo, o se elimina. |
 
 ## 3. Arquitectura objetivo
 
@@ -82,13 +84,32 @@ vinculos/{uid}                     (solo dispositivos de Gema) zonaId, gemaId, t
 invitaciones/{token}               zonaId, gemaId, expiraEn
 zonas/{zonaId}                     nombre, mentorUid
   gemas/{gemaId}                   nombre, dispositivoUid, puntosDisponibles, puntosGastados, activo, ultimaOperacion
-  tareas/{tareaId}                 grupoId, gemaId, titulo, descripcion, puntos, fecha, estado, imagen
+  tareas/{tareaId}                 titulo, descripcion, puntos, periodicidad, diasSemana, activa, imagen
+  ejecuciones/{tareaId_periodo}    tareaId, periodo, gemaId, estado, puntos
   recompensas/{recompensaId}       titulo, descripcion, precio, disponible, imagen
-  canjes/{recompensaId_gemaId}     gemaId, recompensaId, precio, fecha
+  canjes/{canjeId}                 gemaId, recompensaId, precio, fecha
 ```
 
-Al asignar una tarea a varias Gemas se crea un documento por Gema con el mismo
-`grupoId`. Editar o borrar el grupo solo afecta las tareas no completadas.
+Las tareas no se asignan a una Gema. El tutor define la tarea una vez y la app
+calcula cuáles tocan hoy. El documento de `ejecuciones` se crea cuando una Gema la
+inicia o la completa; si no existe, la tarea está pendiente. No hace falta un
+servidor ni que el tutor abra su app para generar las repeticiones.
+
+`periodo` es un número de día (días desde 1970-01-01, según la fecha local):
+
+| Periodicidad | `periodo` |
+|--------------|-----------|
+| Diaria o días de la semana | El día |
+| Semanal | El lunes de esa semana |
+| Mensual | El día 1 del mes |
+| Una sola vez | 0 |
+
+El ID `tareaId_periodo` impide que la tarea se complete dos veces en el periodo.
+Las reglas rechazan periodos futuros (con un día de margen por zona horaria) y los
+que terminaron hace más de 7 días. Por tanto, una tarea completada sin conexión
+debe sincronizarse dentro de esos 7 días, y una Gema que cambie el reloj solo
+podría reclamar tareas sin hacer de esa ventana. Borrar una tarea la marca
+`activa = false` para conservar el historial.
 
 ### 4.4 Puntos y operaciones offline
 
@@ -98,10 +119,10 @@ validan el resultado con `getAfter()`.
 
 | Operación | El batch escribe | La regla exige |
 |-----------|------------------|----------------|
-| Completar tarea | `tareas/{id}.estado` y `gemas/{gemaId}` | Tarea propia y no completada; el saldo sube exactamente `tarea.puntos`. |
-| Canjear | crear `canjes/{id}` y actualizar `gemas/{gemaId}` | El canje no existe; precio igual al de la recompensa; el saldo baja ese precio y queda `>= 0`. |
+| Completar tarea | `ejecuciones/{id}` y `gemas/{gemaId}` | Tarea activa, periodo válido, no completada ni reservada por otra Gema; el saldo sube exactamente `tarea.puntos`. |
+| Canjear | crear `canjes/{id}` y actualizar `gemas/{gemaId}` | Canje nuevo; recompensa disponible y mismo precio; el saldo baja ese precio y queda `>= 0`. |
 
-`ultimaOperacion` guarda el ID de la tarea o del canje para que la regla sepa qué
+`ultimaOperacion` guarda el ID de la ejecución o del canje para que la regla sepa qué
 documento verificar. Boceto para completar una tarea (sin probar):
 
 ```
@@ -109,17 +130,24 @@ match /zonas/{z}/gemas/{g} {
   allow update: if resource.data.dispositivoUid == request.auth.uid
     && request.resource.data.diff(resource.data).affectedKeys()
          .hasOnly(['puntosDisponibles', 'ultimaOperacion'])
-    && tarea(z).data.gemaId == g
-    && tarea(z).data.estado != 'completada'
-    && tareaDespues(z).data.estado == 'completada'
+    && !yaCompletada(z)
+    && ejecucionDespues(z).data.gemaId == g
+    && ejecucionDespues(z).data.estado == 'completada'
     && request.resource.data.puntosDisponibles - resource.data.puntosDisponibles
-         == tarea(z).data.puntos;
+         == ejecucionDespues(z).data.puntos;
 }
 ```
 
-`tarea` y `tareaDespues` son funciones que hacen `get()` y `getAfter()` del
-documento indicado por `ultimaOperacion`. La regla de `tareas` debe exigir lo
-inverso: una Gema solo la pasa a `completada` si en el mismo batch sube su saldo.
+`yaCompletada` comprueba con `exists()` y `get()` si la ejecución indicada por
+`ultimaOperacion` ya estaba completada, y `ejecucionDespues` la lee con
+`getAfter()`. La regla de `ejecuciones` valida el periodo, que `puntos` coincida
+con la tarea y que solo pase a `completada` si en el mismo batch sube el saldo de
+esa Gema. La regla de `canjes` exige lo mismo con la bajada del saldo, para que un
+solo descuento no sirva para crear varios canjes.
+
+Si dos Gemas completan la misma tarea sin conexión, gana la que sincronice
+primero. A la otra se le rechaza la escritura, pierde los puntos que veía en local
+y la app le explica que alguien ya la había hecho.
 
 Reglas de implementación:
 
@@ -138,7 +166,7 @@ reglas protegen los montos, no la veracidad.
 |----------|-----------|
 | Opción Gema en el registro | "Soy Gema: escanear QR" en el login |
 | `ZoneAccessScreen`, unirse y salir de zona | Gestión de Gemas del tutor: crear, ver, mostrar QR, desvincular, desactivar |
-| Código de acceso de la zona (ver y regenerar) | Selección de Gemas y fecha al crear una tarea |
+| Código de acceso de la zona (ver y regenerar) | Selección de periodicidad al crear una tarea (diaria por defecto) |
 | | Aviso al cerrar sesión como Gema: se necesita otro QR |
 
 Registrar un tutor crea en un batch su usuario y su zona.
@@ -156,7 +184,7 @@ la app de `master` estará incompleta.
 | 2. Reglas | `firestore.rules`, índices, `firestore-tests/` y el job `firestore-rules` en el CI (el que se omitió en el PR #2). | Las pruebas negativas de la sección 6 pasan. |
 | 3. Tutor | Auth con email, creación de zona, repositorio de zonas. Quitar `getAccessToken()`. | Registro, login y sesión persistente. |
 | 4. Gemas y QR | Gestión de Gemas, invitaciones, escáner, sesión anónima y navegación por tipo de cuenta. | Un dispositivo se vincula escaneando el QR de otro. |
-| 5. Tareas y puntos | Tareas, recompensas y canjes con listeners (`callbackFlow`). Mapeo explícito sin `toObject()`, para no depender de reflexión con R8. | Flujos completos, incluido completar y canjear en modo avión y reconectar. |
+| 5. Tareas y puntos | Tareas con periodicidad, recompensas y canjes repetibles (se quita el estado `canjeada`) con listeners (`callbackFlow`). Mapeo explícito sin `toObject()`, para no depender de reflexión con R8. | Flujos completos, incluido completar y canjear en modo avión y reconectar. |
 | 6. Limpieza | Borrar `data/remote/`, `data/local/`, mappers de DTO y entidad, `ApiModule`, `DatabaseModule`, `SyncScheduler`, WorkManager, y las dependencias Retrofit, Moshi, OkHttp, Room, startup y DataStore. Activar App Check (primero en monitoreo). Actualizar `android-kotlin-dev.md` y el README. | No queda código de la API. |
 
 ## 6. Pruebas
@@ -167,8 +195,9 @@ Las reglas deben rechazar, con una prueba por caso:
 - Listar invitaciones; usar una vencida, ya usada o de otra Gema.
 - Que un dispositivo desvinculado siga leyendo.
 - Que una Gema cree tareas, recompensas o Gemas.
-- Sumar puntos sin completar una tarea, o completarla dos veces.
-- Canjear sin saldo o dos veces.
+- Sumar puntos sin completar una tarea, o completarla dos veces en un periodo.
+- Completar un periodo futuro, vencido o una tarea inactiva.
+- Canjear sin saldo, o crear dos canjes con un solo descuento.
 
 En la app: se eliminan `AuthInterceptorTest`, `TokenAuthenticatorTest`,
 `RemoteDataSourceTest` y `MoshiCodegenTest`; las 4 pruebas de repositorios se
@@ -181,6 +210,8 @@ para probar la vinculación sin cámara.
 |--------|-----------|
 | Incompatibilidad de Kotlin con Firebase | Fase 0, antes de cualquier otro cambio |
 | Reglas permisivas permiten inventar puntos | Pruebas negativas de la fase 2 |
+| Dos Gemas completan la misma tarea sin conexión | Gana la primera en sincronizar; avisar a la otra |
+| Cálculo de periodos con errores de zona horaria | Lógica pura en `domain/` con pruebas en límites de día, semana y mes |
 | Escritura offline rechazada sin que el usuario lo note | Manejo de fallos y prueba en modo avión |
 | Alguien fotografía el QR | Un solo uso, 10 minutos, el tutor ve si quedó vinculado |
 | Gema sin Google Play Services | El escáner y Play Integrity no funcionarán; confirmar los dispositivos objetivo |
