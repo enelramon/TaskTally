@@ -27,13 +27,13 @@ class PerfilViewModelTest {
         val getCurrentUserUseCase = mockk<GetCurrentUserUseCase>()
         every { getCurrentUserUseCase() } returns flowOf(
             UserData(
-                userId = 1,
+                userId = "1",
                 username = "Ana",
                 email = "ana@test.com",
                 role = "gema",
                 mentorId = null,
-                gemaId = 4,
-                zoneId = 2,
+                gemaId = "4",
+                zoneId = "2",
                 puntosTotales = 200,
                 puntosDisponibles = 150,
                 puntosGastados = 50

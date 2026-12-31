@@ -5,7 +5,7 @@ import edu.ucne.tasktally.domain.models.Zona
 
 fun ZonaEntity.toDomain(): Zona {
     return Zona(
-        zonaId = zonaId,
+        zonaId = zonaId.toString(),
         nombre = nombre,
         joinCode = joinCode,
         mentorId = mentorId,
@@ -15,7 +15,7 @@ fun ZonaEntity.toDomain(): Zona {
 
 fun Zona.toEntity(): ZonaEntity {
     return ZonaEntity(
-        zonaId = zonaId,
+        zonaId = zonaId.toIntOrNull() ?: 0,
         nombre = nombre,
         joinCode = joinCode,
         mentorId = mentorId

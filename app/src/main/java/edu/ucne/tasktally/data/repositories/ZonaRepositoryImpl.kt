@@ -33,7 +33,7 @@ class ZonaRepositoryImpl @Inject constructor(
 
     override suspend fun upsert(zona: Zona): Int {
         dao.upsert(zona.toEntity())
-        return zona.zonaId
+        return zona.zonaId.toIntOrNull() ?: 0
     }
 
     override suspend fun delete(zona: Zona) {
@@ -72,7 +72,7 @@ class ZonaRepositoryImpl @Inject constructor(
                 val zoneId = response.zoneId
                 val zoneName = response.zoneName
                 if (zoneId != null && zoneName != null) {
-                    Resource.Success(JoinZoneResult(zoneId = zoneId, zoneName = zoneName))
+                    Resource.Success(JoinZoneResult(zoneId = zoneId.toString(), zoneName = zoneName))
                 } else {
                     Resource.Error("Respuesta incompleta del servidor al unirse a la zona")
                 }

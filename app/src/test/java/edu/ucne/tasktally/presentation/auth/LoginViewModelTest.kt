@@ -72,7 +72,7 @@ class LoginViewModelTest {
     @Test
     fun `submitLogin exitoso detiene carga sin error`() = runTest {
         coEvery { loginUseCase("mentor1", "secret123") } returns Resource.Success(
-            LoginResult(userId = 1, username = "mentor1", role = "mentor")
+            LoginResult(userId = "1", username = "mentor1", role = "mentor")
         )
         val vm = createViewModel()
 

@@ -33,7 +33,7 @@ class ZoneAccessViewModel @Inject constructor(
     private fun loadCurrentUser() {
         viewModelScope.launch {
             getCurrentUserUseCase().collectLatest { userData ->
-                currentGemaId = userData.gemaId
+                currentGemaId = userData.gemaId?.toIntOrNull()
             }
         }
     }

@@ -39,8 +39,8 @@ class GemaTiendaViewModel @Inject constructor(
     private fun loadCurrentUser() {
         viewModelScope.launch {
             getCurrentUserUseCase().collect { userData ->
-                val gemaId = userData.gemaId
-                val zoneId = userData.zoneId
+                val gemaId = userData.gemaId?.toIntOrNull()
+                val zoneId = userData.zoneId?.toIntOrNull()
                 val gemaName = userData.username ?: "Gema"
                 val puntosDisponibles = userData.puntosDisponibles ?: 0
 

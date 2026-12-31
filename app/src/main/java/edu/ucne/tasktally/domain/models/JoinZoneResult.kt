@@ -1,6 +1,6 @@
 package edu.ucne.tasktally.domain.models
 
 data class JoinZoneResult(
-    val zoneId: Int,
+    val zoneId: String,
     val zoneName: String
 )

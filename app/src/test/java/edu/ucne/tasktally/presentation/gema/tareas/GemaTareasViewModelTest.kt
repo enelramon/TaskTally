@@ -43,13 +43,13 @@ class GemaTareasViewModelTest {
     private lateinit var getTareasRemoteUseCase: GetTareasRemoteUseCase
 
     private val sampleUser = UserData(
-        userId = 1,
+        userId = "1",
         username = "gema1",
         email = "gema@test.com",
         role = "gema",
         mentorId = null,
-        gemaId = 10,
-        zoneId = 5,
+        gemaId = "10",
+        zoneId = "5",
         puntosTotales = null,
         puntosDisponibles = 100,
         puntosGastados = 0

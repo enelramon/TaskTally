@@ -58,7 +58,7 @@ fun UserInfo.toGema(): Gema {
         apellido = apellido,
         fechaNacimiento = fechaNacimiento,
         puntosActuales = puntosActuales,
-        zonaId = zonaId,
+        zonaId = zonaId?.toString(),
         isPendingCreate = isPendingCreate,
         isPendingUpdate = isPendingUpdate,
         isPendingDelete = isPendingDelete
@@ -94,7 +94,7 @@ fun Gema.toUserInfo(userId: Int, userName: String): UserInfo {
         mentorId = null,
         puntosActuales = puntosActuales,
         puntosTotales = 0,
-        zonaId = zonaId,
+        zonaId = zonaId?.toIntOrNull(),
         isPendingCreate = isPendingCreate,
         isPendingUpdate = isPendingUpdate,
         isPendingDelete = isPendingDelete
@@ -105,7 +105,7 @@ fun Mentor.toUserInfo(userName: String): UserInfo {
     return UserInfo(
         userInfoId = 0,
         remoteId = remoteId,
-        userId = userId ?: 0,
+        userId = userId?.toIntOrNull() ?: 0,
         userName = userName,
         nombre = nombre,
         apellido = apellido,

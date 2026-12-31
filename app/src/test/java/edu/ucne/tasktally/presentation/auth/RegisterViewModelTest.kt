@@ -35,7 +35,7 @@ class RegisterViewModelTest {
     fun `submitRegister exitoso activa registrationSuccess y NavigationHandled reinicia estado`() = runTest {
         coEvery {
             registerUseCase("mentor1", "secret123", "secret123", "m@test.com", "mentor")
-        } returns Resource.Success(RegisterResult(message = "OK", userId = 1, role = "mentor"))
+        } returns Resource.Success(RegisterResult(message = "OK", userId = "1", role = "mentor"))
 
         viewModel.onEvent(RegisterUiEvent.OnRoleChange("mentor"))
         viewModel.onEvent(RegisterUiEvent.OnUsernameChange("mentor1"))

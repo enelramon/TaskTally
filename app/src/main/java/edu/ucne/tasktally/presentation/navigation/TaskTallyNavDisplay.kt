@@ -137,7 +137,7 @@ fun TaskTallyNavDisplay(
                 val user = currentUser.currentUser
                 if (user != null) {
                     ZonaScreen(
-                        userId = (user.gemaId ?: user.mentorId)?.toString() ?: "",
+                        userId = (user.gemaId ?: user.mentorId) ?: "",
                         isMentor = user.role == "mentor"
                     )
                 }

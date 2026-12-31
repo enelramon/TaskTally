@@ -84,7 +84,7 @@ class AuthRepositoryTest {
 
         // Then
         assertTrue(result is Resource.Success)
-        assertEquals(1, (result as Resource.Success).data?.userId)
+        assertEquals("1", (result as Resource.Success).data?.userId)
         assertEquals(username, result.data?.username)
         assertEquals("mentor", result.data?.role)
         coVerify {
@@ -187,9 +187,9 @@ class AuthRepositoryTest {
         // Then
         assertTrue(result is Resource.Success)
         assertEquals("Registration successful", (result as Resource.Success).data?.message)
-        assertEquals(1, result.data?.userId)
+        assertEquals("1", result.data?.userId)
         assertEquals("mentor", result.data?.role)
-        assertEquals(1, result.data?.zoneId)
+        assertEquals("1", result.data?.zoneId)
         assertEquals("Mi Zona", result.data?.zoneName)
         assertEquals("ABC123", result.data?.joinCode)
     }

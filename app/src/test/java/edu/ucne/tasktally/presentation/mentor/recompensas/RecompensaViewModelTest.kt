@@ -40,13 +40,13 @@ class RecompensaViewModelTest {
     private lateinit var triggerSyncUseCase: TriggerSyncUseCase
 
     private val mentorUser = UserData(
-        userId = 1,
+        userId = "1",
         username = "María",
         email = "maria@test.com",
         role = "mentor",
-        mentorId = 4,
+        mentorId = "4",
         gemaId = null,
-        zoneId = 2,
+        zoneId = "2",
         puntosTotales = null,
         puntosDisponibles = null,
         puntosGastados = null

@@ -40,20 +40,20 @@ class ZonaViewModelTest {
     private lateinit var viewModel: ZonaViewModel
 
     private val mentorUser = UserData(
-        userId = 1,
+        userId = "1",
         username = "Carlos",
         email = "carlos@test.com",
         role = "mentor",
-        mentorId = 7,
+        mentorId = "7",
         gemaId = null,
-        zoneId = 3,
+        zoneId = "3",
         puntosTotales = null,
         puntosDisponibles = null,
         puntosGastados = null
     )
 
     private val sampleZona = Zona(
-        zonaId = 3,
+        zonaId = "3",
         nombre = "Familia Pérez",
         joinCode = "ABC123",
         mentorId = "7",

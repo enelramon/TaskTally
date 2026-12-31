@@ -39,13 +39,13 @@ class GemaTiendaViewModelTest {
     private lateinit var triggerSyncUseCase: TriggerSyncUseCase
 
     private val gemaUser = UserData(
-        userId = 1,
+        userId = "1",
         username = "Sofia",
         email = null,
         role = "gema",
         mentorId = null,
-        gemaId = 10,
-        zoneId = 2,
+        gemaId = "10",
+        zoneId = "2",
         puntosTotales = null,
         puntosDisponibles = 100,
         puntosGastados = 20

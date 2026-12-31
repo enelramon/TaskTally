@@ -480,7 +480,7 @@ private fun ZonaMentorContentPreview() {
             state = ZonaUiState(
                 isMentor = true,
                 zona = Zona(
-                    zonaId = 1,
+                    zonaId = "1",
                     nombre = "Familia Pérez",
                     joinCode = "FAM123",
                     mentorId = "1"
