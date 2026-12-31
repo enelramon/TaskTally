@@ -11,11 +11,11 @@ plugins {
 }
 
 android {
-    namespace = "edu.ucne.tasktally"
+    namespace = "com.sagrd.tasktally"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "edu.ucne.tasktally"
+        applicationId = "com.sagrd.tasktally"
         minSdk = 26
         targetSdk = 36
         versionCode = 1

@@ -1,0 +1,38 @@
+package com.sagrd.tasktally.domain.repository
+
+import com.sagrd.tasktally.domain.common.Resource
+import com.sagrd.tasktally.domain.models.RecompensaMentor
+import com.sagrd.tasktally.domain.models.SyncSummary
+import com.sagrd.tasktally.domain.models.TareaMentor
+import com.sagrd.tasktally.domain.models.Zona
+import kotlinx.coroutines.flow.Flow
+
+interface MentorRepository {
+    //region Tareas
+    fun observeTareas(): Flow<List<TareaMentor>>
+    suspend fun getTareaById(id: String): TareaMentor?
+    suspend fun createTareaLocal(tarea: TareaMentor)
+    suspend fun updateTareaLocal(tarea: TareaMentor)
+    suspend fun deleteTareaLocal(tarea: TareaMentor)
+    suspend fun deleteAllTareasLocal(mentorId: Int)
+    //endregion
+
+    //region Recompensas
+    fun observeRecompensas(): Flow<List<RecompensaMentor>>
+    suspend fun getRecompensaById(id: String): RecompensaMentor?
+    suspend fun createRecompensaLocal(recompensa: RecompensaMentor)
+    suspend fun updateRecompensaLocal(recompensa: RecompensaMentor)
+    suspend fun deleteRecompensaLocal(recompensa: RecompensaMentor)
+    suspend fun deleteAllRecompensasLocal()
+    //endregion
+
+    //region Zona
+    suspend fun getZoneInfo(mentorId: Int, zoneId: Int): Zona
+    suspend fun updateZoneCode(mentorId: Int): Resource<String>
+    suspend fun updateZoneName(mentorId: Int, zoneName: String): Resource<String>
+    //endregion
+
+    suspend fun getTareasRecompensasMentor(mentorId: Int): Resource<Unit>
+    suspend fun postPendingTareas(zoneId: Int, mentorId: Int): Resource<SyncSummary>
+    suspend fun postPendingRecompensas(zoneId: Int, mentorId: Int): Resource<SyncSummary>
+}

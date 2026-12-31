@@ -86,7 +86,7 @@ idiomático, seguro, probado y consistente con las convenciones del repositorio.
   + **Compose UI Test** (`ui-test-junit4`) ejecutados en JVM en `app/src/test/`
   (sin emulador), Hilt Testing y **JaCoCo** (`jacocoTestReport`, XML + HTML).
 
-## Arquitectura y estructura de paquetes (`edu.ucne.tasktally`)
+## Arquitectura y estructura de paquetes (`com.sagrd.tasktally`)
 
 El proyecto sigue Clean Architecture por capas (`data/`, `domain/`, `di/`,
 `presentation/`, `ui/theme/`):
