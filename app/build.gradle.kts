@@ -12,6 +12,46 @@ plugins {
     jacoco
 }
 
+val defaultVersionCode = 1
+val defaultVersionName = "1.0"
+
+val appVersionCode = providers.gradleProperty("appVersionCode")
+    .orNull
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
+    ?.let { raw ->
+        raw.toIntOrNull()?.takeIf { it > 0 }
+            ?: error("appVersionCode debe ser un entero positivo, recibido: '$raw'")
+    }
+    ?: defaultVersionCode
+
+val appVersionName = providers.gradleProperty("appVersionName")
+    .orNull
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
+    ?: defaultVersionName
+
+val releaseKeystorePath = providers.environmentVariable("ANDROID_KEYSTORE_PATH")
+    .orNull
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
+val releaseKeystorePassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD")
+    .orNull
+    ?.takeIf { it.isNotEmpty() }
+val releaseKeyAlias = providers.environmentVariable("ANDROID_KEY_ALIAS")
+    .orNull
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
+val releaseKeyPassword = providers.environmentVariable("ANDROID_KEY_PASSWORD")
+    .orNull
+    ?.takeIf { it.isNotEmpty() }
+    ?: releaseKeystorePassword
+
+val hasReleaseSigning = releaseKeystorePath != null &&
+    releaseKeystorePassword != null &&
+    releaseKeyAlias != null &&
+    releaseKeyPassword != null
+
 android {
     namespace = "com.sagrd.tasktally"
     compileSdk = 36
@@ -20,10 +60,21 @@ android {
         applicationId = "com.sagrd.tasktally"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
@@ -33,6 +84,9 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
