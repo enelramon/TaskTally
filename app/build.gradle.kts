@@ -151,26 +151,11 @@ dependencies {
     // Hilt
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
-    implementation(libs.androidx.hilt.work)
-    ksp(libs.androidx.hilt.compiler)
 
-    // Room
-    implementation(libs.androidx.room.runtime)
-    implementation(libs.androidx.room.ktx)
-    ksp(libs.androidx.room.compiler)
-
-    // WorkManager, startup, DataStore, images
-    implementation(libs.androidx.work.runtime.ktx)
-    implementation(libs.androidx.startup.runtime)
-    implementation(libs.androidx.datastore.preferences)
+    // Imágenes
     implementation(libs.coil.compose)
 
-    // Network + logging
-    implementation(libs.retrofit)
-    implementation(libs.retrofit.converter.moshi)
-    implementation(libs.moshi)
-    ksp(libs.moshi.kotlin.codegen)
-    implementation(libs.okhttp.logging.interceptor)
+    // Logging
     implementation(libs.timber)
 
     // Firebase (BOM)

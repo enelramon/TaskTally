@@ -1,6 +1,6 @@
 ---
 name: android-kotlin-dev
-description: Desarrollo y mantenimiento de TaskTally (Android con Kotlin, Jetpack Compose, Hilt, Room y Retrofit), siguiendo las convenciones reales del repositorio.
+description: Desarrollo y mantenimiento de TaskTally (Android con Kotlin, Jetpack Compose, Hilt, Firebase Auth y Cloud Firestore), siguiendo las convenciones reales del repositorio.
 model: claude-sonnet-4.6
 tools: ["read", "write", "shell", "web"]
 includeMcpJson: true
@@ -60,26 +60,27 @@ idiomático, seguro, probado y consistente con las convenciones del repositorio.
     puros sin `SavedStateHandle`** (el contenedor extrae los argumentos tipados
     de la `NavKey` y los pasa al Composable, que dispara la carga vía
     `LaunchedEffect` y `onEvent(...)`).
-- **Datos y red (offline-first):** Room (`TaskTallyDatabase`, DAOs y entidades),
-  DataStore Preferences (`AuthPreferencesManager` para sesión, tokens y puntos),
-  Retrofit + **Moshi Codegen** (`moshi` + `ksp(libs.moshi.kotlin.codegen)`, sin
-  `KotlinJsonAdapterFactory` ni reflexión; todos los DTOs llevan
-  `@JsonClass(generateAdapter = true)`) + OkHttp (`ApiModule`) contra la API
-  REST de TaskTally, y sincronización en segundo plano con WorkManager
-  (`SyncWorker` + `WorkManagerSyncScheduler`). Usar **Moshi Codegen** para
-  Retrofit y **`kotlinx.serialization`** para las rutas de navegación (no
-  mezclar dos converters JSON en el mismo cliente Retrofit).
-- **Autenticación:** Bearer token JWT gestionado por `AuthApi`,
-  `AuthRemoteDataSource`, `AuthInterceptor` (con lista explícita
-  `UNAUTHENTICATED_PATHS`), `TokenAuthenticator` (con límite máximo de
-  reintentos 401 `MAX_AUTH_RETRIES = 2`) y `AuthPreferencesManager`. El acceso a
-  pantallas y datos se controla según el rol (`mentor` / `gema`) y los IDs de
-  usuario y zona.
-- **Logging:** Timber (`Timber.DebugTree()` plantado en `TaskTallyApplication`
-  solo cuando `BuildConfig.DEBUG` es verdadero); no introducir `android.util.Log`
-  en código nuevo o modificado. `HttpLoggingInterceptor` compartido en
-  `ApiModule` con `Level.BODY` solo en debug, `Level.NONE` en release y cabecera
-  `Authorization` redactada (`redactHeader("Authorization")`).
+- **Datos (offline-first con Firebase):** **Cloud Firestore** con caché
+  persistente del SDK (`persistentCacheSettings`, configurada una sola vez en
+  `TaskTallyApplication`) como única fuente de verdad y de sincronización. No
+  hay Room, DataStore, Retrofit ni WorkManager: la cola de escrituras encoladas
+  de Firestore reemplaza la sincronización manual y el indicador de pendiente se
+  deriva de `snapshot.metadata.hasPendingWrites()`. Las escrituras de negocio
+  usan **batched writes** con `FieldValue.increment(...)` (no transacciones, que
+  fallan offline) y se validan en el servidor con Security Rules. Mappers
+  explícitos en `data/firebase/mapper/` (con `object Fields` de constantes y
+  `fromSnapshot`/`toCreateMap`, **sin `toObject()`**, seguro bajo R8). Usar
+  **`kotlinx.serialization`** para las rutas de navegación y para el payload del
+  QR.
+- **Autenticación:** **Firebase Authentication** — Email/Contraseña para tutores
+  (`mentor`) y **Anónimo** para Gemas (que vinculan su dispositivo por QR de un
+  solo uso). El rol se deriva del proveedor de Auth
+  (`sign_in_provider != 'anonymous'` para tutor). El acceso a pantallas y datos
+  se controla según el rol (`mentor` / `gema`) y los IDs de usuario y zona
+  (`String`).
+- **Logging:** Timber instalado vía `TimberInitializer.install()` en
+  `TaskTallyApplication` (solo en debug); no introducir `android.util.Log` en
+  código nuevo o modificado. `FirebaseCrashlytics` para release.
 - **Pruebas y cobertura:** JUnit 4, `kotlin-test`, MockK,
   `kotlinx-coroutines-test`, `androidx.arch.core:core-testing`
   (`InstantTaskExecutorRule`), **Robolectric** (`isIncludeAndroidResources = true`)
@@ -91,17 +92,15 @@ idiomático, seguro, probado y consistente con las convenciones del repositorio.
 El proyecto sigue Clean Architecture por capas (`data/`, `domain/`, `di/`,
 `presentation/`, `ui/theme/`):
 
-- `data/local/` — `TaskTallyDatabase`, `DAOs/` (organizados por entidad y rol
-  `gema/` y `mentor/`), `entidades/` y `preferences/` (`AuthPreferencesManager`).
-- `data/remote/` — `TaskTallyApi`, `AuthApi`, `RemoteDataSource`,
-  `AuthRemoteDataSource`, `SafeApiCall.kt` (`ApiException`, `safeApiCall`,
-  `safeUnitApiCall` con mensajes de error de red en español), `DTOs/` (`auth/`,
-  `gema/`, `mentor/`, anotados con `@JsonClass(generateAdapter = true)`),
-  `interceptors/` (`AuthInterceptor`, `TokenAuthenticator`) y `sync/`
-  (`SyncWorker`, `WorkManagerSyncScheduler`).
-- `data/mappers/` — mappers entre entidades Room, DTOs y modelos de dominio.
-- `data/repositories/` — implementaciones de repositorios (`AuthRepositoryImpl`,
-  `GemaRepositoryImpl`, `MentorRepositoryImpl`, `ZonaRepositoryImpl`).
+- `data/firebase/` — integración con Firebase: `FirestorePaths` (rutas de
+  colecciones), `AppCheckInitializer` (por variante `src/debug`/`src/release`),
+  `GmsQrScannerClient` (escáner sin permiso de cámara), `observar` (helper de
+  `callbackFlow` sobre `addSnapshotListener`) y `mapper/` (un `*FirestoreMapper`
+  explícito por colección, sin `toObject()`).
+- `data/repositories/` — implementaciones de repositorios sobre Firestore y
+  FirebaseAuth (`AuthRepositoryImpl`, `GemaRepositoryImpl`,
+  `MentorRepositoryImpl`, `ZonaRepositoryImpl`).
+- `data/logging/` — `TimberInitializer`.
 - `domain/common/` — `Resource<T>` (`Success`, `Error`, `Loading`).
 - `domain/models/` — modelos de dominio puros (`Gema`, `Mentor`, `TareaGema`,
   `TareaMentor`, `RecompensaGema`, `RecompensaMentor`, `Transaccion`,
@@ -109,32 +108,40 @@ El proyecto sigue Clean Architecture por capas (`data/`, `domain/`, `di/`,
   `Zona`), desacoplados de Android y `data/`, testeables con JUnit puro.
 - `domain/repository/` — interfaces de repositorio (`AuthRepository`,
   `GemaRepository`, `MentorRepository`, `ZonaRepository`).
-- `domain/sync/` — interfaz `SyncScheduler`.
 - `domain/usecases/` — casos de uso con `operator fun invoke(...)`, agrupados
-  por área/rol (`auth/`, `gema/`, `mentor/`, `zona/`, `sync/`).
-- `di/` — módulos de Hilt (`ApiModule`, `DatabaseModule`, `RepositoryModule`).
+  por área/rol (`auth/`, `gema/`, `mentor/`, `zona/`), incluido
+  `PeriodoCalculator` y `QrInvitationParser` puros.
+- `di/` — módulos de Hilt (`FirebaseModule` provee `Firebase.auth`/
+  `Firebase.firestore`; `RepositoryModule` enlaza repositorios y
+  `QrScannerClient`).
 - `presentation/` — pantallas por flujo (`auth/`, `gema/{tareas,tienda}/`,
   `mentor/{tareas,recompensas,perfil}/`, `zona/`), navegación (`navigation/`:
   `Screen.kt`, `TaskTallyNavigator.kt`, `TaskTallyNavDisplay.kt`,
   `NavigationGuard.kt`) y componentes compartidos (`componentes/`).
 - `ui/theme/` — colores, tipografía y tema Material 3 (`TaskTallyTheme`).
 
-### Flujo de red y datos
+### Flujo de datos (Firestore)
 
-Para nuevos endpoints o refactors de la capa remota, mantener esta cadena limpia:
+Para nuevas colecciones o refactors de la capa de datos, mantener esta cadena limpia:
 
-1. **API Retrofit + DTOs:** `suspend fun` devolviendo `Response<Dto>`, con cada
-   DTO anotado con `@JsonClass(generateAdapter = true)` para Moshi Codegen.
-2. **`RemoteDataSource` / `AuthRemoteDataSource`:** delegar en `safeApiCall` /
-   `safeUnitApiCall` (`SafeApiCall.kt`), que valida `response.isSuccessful` y
-   cuerpo no nulo (**sin `!!`**), captura `HttpException` e `IOException`
-   traduciendo errores de red al español (`ApiException`), registra el fallo con
-   `Timber` y devuelve `Result<Dto>`.
-3. **`RepositoryImpl`:** orquesta Room + fuente remota, mapea DTO/Entity a
-   modelos de dominio y expone `Resource<T>` o `Flow<Resource<T>>` (`Loading`,
-   `Success`, `Error`).
+1. **Mapper explícito:** un `*FirestoreMapper` por colección en
+   `data/firebase/mapper/`, con `object Fields` de constantes de nombre de
+   campo, `toCreateMap(...)`/`toUpdateMap(...)` y `fromSnapshot(DocumentSnapshot)`
+   (**sin `toObject()`** ni reflexión; seguro bajo R8).
+2. **Lecturas reactivas:** `callbackFlow` + `addSnapshotListener` (helper
+   `observar`) devolviendo `Flow<List<…>>`; el estado de sincronización se deriva
+   de `snapshot.metadata.hasPendingWrites()`.
+3. **`RepositoryImpl`:** orquesta Firestore/FirebaseAuth, mapea snapshots a
+   modelos de dominio y expone `Resource<T>` o `Flow<…>`. Las escrituras de
+   negocio usan **batched writes** con `FieldValue.increment(...)` y
+   `addOnFailureListener` (nunca `.await()` bloqueante, que no resuelve offline);
+   `.await()` solo en operaciones estrictamente online (auth, generar/usar QR).
 4. **`UseCase`:** expone `operator fun invoke(...)` delegando al repositorio y
    encapsulando reglas de dominio.
+
+La integridad (puntos, un solo uso del QR, esquema) se garantiza en el servidor
+con **Firestore Security Rules** (`firestore.rules`), probadas contra el
+Firestore Emulator en `firestore-tests/` (job `firestore-rules` del CI).
 
 ## Patrón MVI por pantalla (Estado Único en `UiState`)
 
@@ -169,21 +176,21 @@ de modelar eventos del ViewModel como actualizaciones de estado y nunca con
 - Dominio y puntos: mantener validaciones de negocio (puntos no negativos, saldo
   suficiente al canjear recompensas, transiciones de estado de tareas) en
   `domain/usecases/` y cubiertas por pruebas unitarias.
-- Offline-first: persistir cambios en Room marcando el estado pendiente de
-  sincronización y disparar `TriggerSyncUseCase` (`SyncWorker`). Ante errores
-  remotos (`Resource.Error`), informar al usuario y conservar el respaldo local.
-- Seguridad: nunca registrar tokens, contraseñas ni datos sensibles de usuario
-  en Timber ni en logs HTTP; mantener `UNAUTHENTICATED_PATHS` en
-  `AuthInterceptor` explícito y alineado con `AuthApi`; exigir `https` en
-  `BASE_URL` y URLs externas.
+- Offline-first: confiar en la caché persistente de Firestore y sus escrituras
+  encoladas (batched writes con `FieldValue.increment`); no bloquear con
+  `.await()` en escrituras de negocio y notificar los rechazos de reglas al
+  reconectar vía `addOnFailureListener` → `UiState.userMessage`.
+- Seguridad: nunca registrar tokens, credenciales ni datos sensibles de usuario
+  en Timber; la integridad de datos se valida en el servidor con Firestore
+  Security Rules (probadas en `firestore-tests/`), no en el cliente.
 - Idioma: comentarios, textos de UI y conceptos del dominio (`Gema`, `Mentor`,
   `Zona`, `Tarea`, `Recompensa`) en español (es-DO); nombres de capas, clases
   técnicas y pruebas siguiendo el estilo existente del repo.
 - Validación: al finalizar cambios, ejecutar el flujo del CI
   (`.github/workflows/android-ci.yml`):
   `./gradlew :app:lintDebug :app:testDebugUnitTest :app:jacocoTestReport :app:assembleDebug`
-  y, si se modifican dependencias, DTOs/Moshi, R8/ProGuard o configuración de
-  build, ejecutar en una invocación separada `./gradlew :app:assembleRelease`
+  y, si se modifican dependencias, mappers de Firestore, R8/ProGuard o
+  configuración de build, ejecutar en una invocación separada `./gradlew :app:assembleRelease`
   (para evitar condiciones de carrera entre `lintDebug` y Hilt release). El CI
   publica automáticamente el resumen de pruebas y cobertura JaCoCo en
   `$GITHUB_STEP_SUMMARY`. Si el entorno no tiene Android SDK o acceso de red,
